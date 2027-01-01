@@ -174,8 +174,11 @@ function sample({ platform, id, kind }) {
 }
 
 export function readAppFile({ platform, kind, id }, filename, pkg = 'dev.tide3d.compare') {
-  assert(['dev.tide3d.game', 'dev.tide3d.compare'].includes(pkg));
-  assert(/^[a-zA-Z0-9_-]+[.](?:json|rgba)$/.test(filename));
+  assert(['dev.tide3d.game', 'dev.tide3d.compare', 'dev.tide3d.soak'].includes(pkg));
+  assert(
+    /^[a-zA-Z0-9_-]+[.](?:json|rgba)$/.test(filename) ||
+      (pkg === 'dev.tide3d.soak' && /^tide-saves\/slot-[a-f0-9]{2,224}\.json$/.test(filename)),
+  );
   if (platform === 'android') {
     const bytes = run('adb', '-s', id, 'exec-out', 'run-as', pkg, 'cat', 'files/' + filename);
     // Unlike shell, adb exec-out can return an error string on a successful exit.

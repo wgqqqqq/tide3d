@@ -25,10 +25,14 @@ const hardware = flags[0] === '--device-build';
 const buildOnly = flags.length === 1;
 const root = resolve(import.meta.dirname, '../../..');
 const out = join(root, 'target/mobile');
-const iosPath = hardware ? 'device/TideGame.app' : 'TideGame.app';
-const apk = hardware ? 'TideGame-debug.apk' : 'TideGame-emulator.apk';
+// Opt-in long measurements get their own app and data container. A scripted
+// restart must never overwrite the interactive game's checkpoint.
+const timeline = process.env.TIDE_GAME_TIMELINE === '1';
+const title = timeline ? 'TideSoak' : 'TideGame';
+const iosPath = (hardware ? 'device/' : '') + title + '.app';
+const apk = title + (hardware ? '-debug.apk' : '-emulator.apk');
 const app = join(out, ios ? iosPath : apk);
-const pkg = 'dev.tide3d.game';
+const pkg = timeline ? 'dev.tide3d.soak' : 'dev.tide3d.game';
 const bundle = await readFile(resolve(entry));
 const license = await readFile(join(dirname(resolve(entry)), 'THREE-LICENSE.txt'));
 assert(bundle.length, 'Expected a nonempty application bundle');
@@ -36,6 +40,7 @@ const sha256 = createHash('sha256').update(bundle).digest('hex');
 const env = {
   ...process.env,
   TIDE_SCENE: 'game',
+  ...(timeline && { TIDE_GAME_SAMPLE: '1' }),
   TIDE_IOS_DEVICE: ios && hardware ? '1' : '0',
   TIDE_ANDROID_EMULATOR: ios || hardware ? '0' : '1',
 };
@@ -101,6 +106,7 @@ try {
   const manifest = {
     game: true,
     sample: env.TIDE_GAME_SAMPLE === '1',
+    ...(timeline && { timeline: true }),
     cases: [{ name: 'game', sha256 }],
   };
   await writeFile(join(env.TIDE_JS_OUT, 'game.js'), bundle);
@@ -134,6 +140,8 @@ assert(
 assert(license.equals(await packaged('THREE-LICENSE.txt')), 'Missing application license');
 const manifest = JSON.parse(await packaged('manifest.json'));
 assert.equal(manifest.game, true);
+assert.equal(manifest.timeline === true, timeline);
+assert.equal(manifest.sample, env.TIDE_GAME_SAMPLE === '1');
 assert.deepEqual(manifest.cases, [{ name: 'game', sha256 }]);
 console.log(platform, pkg, 'bundle SHA-256', sha256);
 

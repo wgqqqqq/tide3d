@@ -41,6 +41,7 @@ case "${TIDE_SCENE:-island}" in
         app=$out/TideThree.app
         if [ "$TIDE_SCENE" = probe ]; then app=$out/TideProbe.app; fi
         if [ "$TIDE_SCENE" = game ]; then app=$out/TideGame.app; fi
+        if [ "$TIDE_SCENE" = game ] && [ "${TIDE_GAME_TIMELINE:-0}" = 1 ]; then app=$out/TideSoak.app; fi
         # rquickjs-sys generates bindings from the target SDK on mobile.
         export LIBCLANG_PATH=${LIBCLANG_PATH:-$(dirname "$(xcrun --find clang)")/../lib}
         if [ "$platform" = iphoneos ]; then
@@ -71,6 +72,10 @@ elif [ "${TIDE_SCENE:-island}" = packet ]; then
     cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$app/view.tide"
 elif [ "${TIDE_SCENE:-island}" = game ]; then
     profile=release
+    if [ "${TIDE_GAME_TIMELINE:-0}" = 1 ]; then
+        plutil -replace CFBundleIdentifier -string dev.tide3d.soak "$app/Info.plist"
+        plutil -replace CFBundleDisplayName -string "Tide3D Soak" "$app/Info.plist"
+    fi
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}
     cp "$assets/manifest.json" "$assets/game.js" "$assets/THREE-LICENSE.txt" "$app/"

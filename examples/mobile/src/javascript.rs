@@ -56,6 +56,8 @@ pub struct Session {
     height: u32,
     game: bool,
     sample: Option<GameSample>,
+    timeline: bool,
+    screen: Option<Box<dyn Fn(bool)>>,
     touches: Vec<(u64, Phase, f64, f64)>,
     blurred: bool,
     storage_dir: Option<PathBuf>,
@@ -91,7 +93,20 @@ impl Session {
                 .map_err(|e| SourceError::Io(e.to_string()))?;
             Ok(bytes)
         });
-        Self::open(Box::new(load), load_bytes, app.internal_data_path())
+        let mut session = Self::open(Box::new(load), load_bytes, app.internal_data_path())?;
+        if session.timeline {
+            let window = app.clone();
+            session.screen = Some(Box::new(move |on| {
+                use winit::platform::android::activity::WindowManagerFlags as Flags;
+                let keep = Flags::KEEP_SCREEN_ON;
+                if on {
+                    window.set_window_flags(keep, Flags::empty());
+                } else {
+                    window.set_window_flags(Flags::empty(), keep);
+                }
+            }));
+        }
+        Ok(session)
     }
     #[cfg(target_os = "ios")]
     pub fn new() -> Result<Self, String> {
@@ -110,7 +125,17 @@ impl Session {
             })
         });
         let files = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"));
-        Self::open(Box::new(load), load_bytes, files)
+        let mut session = Self::open(Box::new(load), load_bytes, files)?;
+        if session.timeline {
+            session.screen = Some(Box::new(|on| {
+                unsafe extern "C" {
+                    fn tide3d_ios_keep_awake(enabled: i32);
+                }
+                // SAFETY: called synchronously on the UIKit drawing thread.
+                unsafe { tide3d_ios_keep_awake(i32::from(on)) }
+            }));
+        }
+        Ok(session)
     }
     fn open(load: Load, load_bytes: LoadBytes, files: Option<PathBuf>) -> Result<Self, String> {
         let asset_pack = match load("asset-manifest.json") {
@@ -180,6 +205,8 @@ impl Session {
             height: 0,
             game,
             sample,
+            timeline: game && manifest["timeline"] == true,
+            screen: None,
             touches: Vec::new(),
             blurred: false,
             storage_dir,
@@ -244,8 +271,15 @@ impl Session {
                 false,
             )?;
             self.game |= self.names.len() == 1 && scene.is_game();
-            if self.sample.is_some() {
+            if let Some(sample) = &mut self.sample {
                 scene.sample_frames();
+                if self.timeline {
+                    let info = frame.device.adapter_info();
+                    sample.start_timeline(format!("{:?} / {}", info.backend, info.name));
+                    if let Some(keep) = &self.screen {
+                        keep(true);
+                    }
+                }
             }
             *renderer = Some(scene);
             self.reload = false;
@@ -283,6 +317,12 @@ impl Session {
         {
             eprintln!("Tide3D game sample disabled: {error}");
             self.sample = None;
+        }
+        if self.screen.is_some()
+            && !self.sample.as_ref().is_some_and(GameSample::measuring)
+            && let Some(keep) = self.screen.take()
+        {
+            keep(false);
         }
         Ok(animate)
     }

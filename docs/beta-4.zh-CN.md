@@ -94,3 +94,47 @@ node tools/three/reference/beta4-harbor-stream.mjs --baseline c756df3
 | WebGPU 新 | 11.8 / 15.5 / 20.3 | 16.7 / 21.7 / 23.8 | 11.6 / 13.9 | 75.3 / 87.6 |
 
 每轮跟车和返回共 40 次。切换时 Metal 的游戏步中位数从 72.629 降至 28.963 ms，WebGPU 从 4.2 降至 3.2 ms。前一次独立复测中，两端切换的队列中位数分别从 88.654 降到 45.653 ms、从 18.0 降到 17.2 ms。稳定段未见一致改善。上表的稳定段 P95 在 Metal 和 WebGPU 分别回退 0.187 和 0.2 ms，WebGPU 的整个活动段中位数上升 0.1 ms。重开每版仅四次，Metal 仍超过 100 ms。记录见 `target/beta-4/stream/report.json` 及同目录逐帧数据。
+
+## 移动端 20 分钟采集
+
+[专用包](../tools/three/reference/harbor/soak-build.mjs)沿用正式游戏的 `Game.start()`、渲染和原生事件循环。唯一的画质差异是将等比内部分辨率上限改为短边 720 并取整。保留平面反射、体积雾和后处理，HUD 仍使用输出尺寸。正式包保持 `dev.tide3d.game`，专包使用 `dev.tide3d.soak` 与独立的数据目录，包内存档互不覆盖。只在采集时阻止自动息屏。
+
+[输入驱动](../tools/three/reference/harbor/soak.js)通过 `afterStep` 和 `input.set` 运行与桌面对测相同的操作，每 1,591 步包含一次重开和一局 1,590 步任务。每局校验全封、选车、改道、击退、街景、远处点灯失败、两次签收、库存、东岸近景、点灯胜利、音效计数和模拟进度。专包反复跨区和重新建场，重开、流送和存档造成的长间隔都计入。纯触控胜负证据来自[正式包](beta-3.zh-CN.md)，这里采集的是脚本任务。
+
+[原生宿主](../examples/mobile/src/game_sample.rs)每次 `queue.present` 返回后读取单调时钟，以首帧为起点，连续记录 20 个至少 60 秒的窗口。每窗保留所有间隔和一次进程内存样本。iOS 另报 footprint、热状态和低电量模式。Android 采集器可读 `dumpsys battery`、`thermalservice`，缺计数器时留空。[分析工具](../tools/three/reference/harbor/soak-report.mjs)按实际间隔计算每秒提交次数、P50/P95/P99、超过 50 ms 的比例、超过 100 ms 的次数和最差分钟。**宿主提交间隔包含背压，不能用来判定显示帧率达标。** 电池读数也不能独立证明功耗。
+
+Android [单独采集显示时间](../tools/three/reference/harbor/display.mjs)。只匹配专包的唯一 NativeActivity 图层，轮询 `dumpsys SurfaceFlinger --latency`，按 `FrameTracker` 的第二列 `actualPresentTime` 去除零值、未完成值和重复时间。相邻快照的有效历史必须重合且一致，满 20 分钟才写入 `displayTiming`。缺图层、失去重叠、时间倒序或启动过晚均保留原始诊断，不以提交时间代填。该窗口从首个可读呈现时刻起算，和提交窗口分别分段，不能逐帧相减。iOS 的当前 wgpu 宿主未暴露逐帧 drawable 呈现时间，保留空值。
+
+每约 10 秒及每次胜利另写游戏进度。用启动时间对齐首帧和游戏记录，统计 20 个提交窗口内完整的胜局。游戏时钟从首条进度到末条进度另取至少 20 分钟，报告墙钟频率、相对 60 Hz 的步数差和相对宿主限幅时钟的步数差。[固定步](../packages/engine/scheduler.js)每次最多补 6 步。不能把提交次数当成模拟步数。校验拒绝包版本、设备类别、进程、尺寸、次数或时间不符，任何漏窗、后台中断、外部触摸、闲置、缺少胜局和错误收据都会使采集无效。
+
+### 命令
+
+```sh
+node --test tools/three/reference/harbor-*.test.mjs tools/compare/devices.test.mjs tools/three/native/game-device.test.mjs
+node tools/compare/devices.mjs list
+
+# 编译两种真机包，均不安装
+node tools/three/reference/beta4-harbor-mobile.mjs build ios
+node tools/three/reference/beta4-harbor-mobile.mjs build android
+TIDE_GAME_SAMPLE=1 node tools/three/native/game.mjs build examples/tide-harbor/main.ts --platform ios --device
+TIDE_GAME_SAMPLE=1 node tools/three/native/game.mjs build examples/tide-harbor/main.ts --platform android --device
+
+# 已启动的横屏模拟器，依次安装并运行专包
+SIM="$SIM" node tools/three/reference/beta4-harbor-mobile.mjs run ios --simulator
+ANDROID_SERIAL="$ANDROID_SERIAL" node tools/three/reference/beta4-harbor-mobile.mjs run android --simulator
+
+# 读取已签名、安装并启动的物理设备专包。SINCE 是启动前的 Unix 毫秒值
+node tools/three/reference/beta4-harbor-mobile.mjs collect ios --device "$IOS_ID" --since "$SINCE"
+node tools/three/reference/beta4-harbor-mobile.mjs collect android --device "$ANDROID_ID" --since "$SINCE"
+
+# 从上面两个报告目录复核原始记录。仅两份模拟器报告配对时追加 --simulator
+node tools/three/reference/beta4-harbor-mobile.mjs check "$IOS_DIR" "$ANDROID_DIR"
+```
+
+`--device` 采集只能读取匹配设备上的专包，不能触发安装。iOS 需开发签名、设备配对与可读取应用容器的开发环境。Android 需授权 ADB，APK 使用开发签名，内含 release Rust 库。每台设备启动前用 `node -p 'Date.now()'` 分别取得 `SINCE`，并在启动后尽快开始收集，以便同步记录 Android 外部样本。报告目录为 `target/beta-4/mobile/<平台>-<类别>/<启动毫秒>/`。保留 `game-minute-1.json` 到 `game-minute-20.json`、`progress.json`、`external.json` 和 `report.json`。Android 另存 `display.json` 或 `display-partial.json`。
+
+[双端复核](../tools/three/reference/harbor/soak-check.mjs)使用本地入口重新计算包摘要，从原始文件重算提交、游戏时钟和可用的显示统计，核对报告及设备类别。成功退出表示采集记录一致。中档实际显示门槛单独报告，`mediumDisplay` 为空时没有完整的呈现记录。
+
+### 设备包核对
+
+已构建 iPhoneOS arm64 和 Android arm64 的两种包。按包分别核对两端 `game.js`、three.js 许可和五份外置资源，脚本与资源摘要一致。正式游戏脚本见 [Beta-3 交互复验](beta-3.zh-CN.md)，长测脚本 SHA-256 为 `d1f7ab0dee4ab2c677c4428731521c9febcc8b1c1ddab8d3382ff4cae22d9e6e`。两个 APK 通过 v2/v3 签名和 16 KiB 对齐检查，两个 iOS 包使用 iPhoneOS SDK，最低 iOS 15.0，尚无开发签名。

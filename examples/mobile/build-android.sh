@@ -67,6 +67,7 @@ case "${TIDE_SCENE:-island}" in
         export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--target=aarch64-linux-android26 --sysroot=$bin/../sysroot ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android:-}"
         if [ "$TIDE_SCENE" = game ]; then
             apk="$out/TideGame-debug.apk"
+            if [ "${TIDE_GAME_TIMELINE:-0}" = 1 ]; then apk="$out/TideSoak-debug.apk"; fi
         else
             if [ "$TIDE_SCENE" = probe ]; then apk="$out/TideProbe-debug.apk"; fi
             node examples/mobile/js.mjs stage "$out/$TIDE_SCENE-assets"
@@ -84,15 +85,20 @@ set --
 case "${TIDE_SCENE:-island}" in
     compare|js|game|probe|packet)
         label=Compare
+        package="$TIDE_SCENE"
         assets="$out/$TIDE_SCENE-assets"
         if [ "$TIDE_SCENE" = packet ]; then label=Packet; fi
         if [ "$TIDE_SCENE" = js ]; then label=JS; fi
         if [ "$TIDE_SCENE" = probe ]; then label=Probe; fi
         if [ "$TIDE_SCENE" = game ]; then
             label=Game
+            if [ "${TIDE_GAME_TIMELINE:-0}" = 1 ]; then
+                label=Soak
+                package=soak
+            fi
             assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}
         fi
-        sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \
+        sed -e "s/dev.tide3d.island/dev.tide3d.$package/" \
             -e "s/android:label=\"Tide3D\"/android:label=\"Tide3D $label\" android:debuggable=\"true\"/" \
             -e 's/<activity /<activity android:screenOrientation="sensorLandscape" /' \
             "$manifest" > "$out/apk/AndroidManifest.xml"
