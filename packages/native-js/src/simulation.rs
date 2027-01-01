@@ -369,6 +369,15 @@ fn network_disposed(ctx: &Ctx<'_>) -> rquickjs::Error {
     Exception::throw_message(ctx, "Network disposed")
 }
 
+// Share the same host object with Delivery, including the existing free() lifetime.
+// This handle contains only Rust state, no JS values for the collector to trace.
+#[derive(rquickjs::class::Trace, rquickjs::JsLifetime)]
+#[rquickjs::class]
+struct NetworkHandle {
+    #[qjs(skip_trace)]
+    batch: Rc<RefCell<Option<tide3d_three::network::NetworkBatch>>>,
+}
+
 fn network<'js>(
     ctx: Ctx<'js>,
     config: TypedArray<'js, f64>,
@@ -394,7 +403,13 @@ fn network<'js>(
     let step = network.clone();
     let route = network.clone();
     let planner = network.clone();
-    let obj = Object::new(ctx)?;
+    let obj = rquickjs::Class::instance(
+        ctx,
+        NetworkHandle {
+            batch: network.clone(),
+        },
+    )?
+    .into_inner();
     attach_source(&obj, "syncNetwork", network.clone(), host)?;
     let bound = network.clone();
     obj.set(

@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct NetworkBatch {
-    world: Network,
+    pub(crate) world: Network,
     // Host input staging. Replacing this packet never changes the simulated
     // state until the next advance, and observing the world never applies it.
     closures: Vec<usize>,

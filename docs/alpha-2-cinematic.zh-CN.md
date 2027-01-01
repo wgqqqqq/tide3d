@@ -65,7 +65,8 @@ renderer.setAnimationLoop((now) => {
 });
 ```
 
-- 使用 `MeshStandardNodeMaterial` 时，`positionNode` 返回变形后的局部坐标，投影阴影也执行对应顶点表达式。顶点阶段不能采样纹理或读取 `frontFacing`。世界法线、附加自发光、直接和间接光增益均为三分量，镜面权重为标量。每段最多 48 条指令，视图共享 128 行 vec4。采样沿用已有材质纹理槽。
+- 使用 `MeshStandardNodeMaterial` 或 `MeshBasicNodeMaterial` 时，`positionNode` 返回变形后的局部坐标，受光面、阴影和无光 ID 图可共用表达式。顶点颜色与无纹理的 UV0 可同时使用。顶点阶段不能采样纹理或读取 `frontFacing`。世界法线、附加自发光、直接和间接光增益均为三分量，镜面权重为标量。每段最多 48 条指令，视图共享 128 行 vec4。采样沿用已有材质纹理槽。
+- 完全不透明且写深度的场景可用 `new VolumetricFog(sun, {packDepth: true})`。仅当雾是首个效果、没有 SSR 管线且没有其他深度消费者时，线性深度写入 FP16 颜色的 alpha，合成后 alpha 还原为 1。注册第二个深度消费者即分离深度，临时禁用也会保留分离布局。默认关闭。
 - 使用后处理湿地时，把 `PlanarReflection` 作为独立步骤放在 `world` 后。`wetness = null` 沿用原镜面，0 为干地，1 为全湿，`wetMap` 取红通道。材质路径用 `world.planarReflection` 与节点权重，避免同一镜面再次叠加。需要 SSR 时另设 `world.pipeline = new T.RenderPipeline(renderer, T.ssr(T.pass(scene, camera)))`，使用相同场景和相机。
 - 局部探针放在雾和曝光之前。位置、场景或宿主变化时重新采集。场景内部灯光、物体或材质变化后由作者设置 `probe.needsUpdate = true`。刷新一次需绘制六个方向。必要时在采集期间隐藏反射物。
 - 若前景道具应保持清晰，将 `CameraLayerPass` 放在运动模糊后。`FilmPass` 紧挨 `OutputPass` 前，后者只做显示编码。LUT 使用线性 N² × N 纹理，蓝通道切片沿横向排布。太阳的屏幕坐标由作者传给 `sunUV`。`acesMix` 从 0 的 AgX 过渡到 1 的 ACES。传入 `dirtMap` 后用 `dirtStrength` 控制亮部污渍。`streak` 与 `sharpen` 默认均为 0。

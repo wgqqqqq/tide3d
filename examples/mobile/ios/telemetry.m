@@ -1,7 +1,13 @@
 // Called between benchmark passes, with all counters initialized to zero.
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <mach/mach.h>
 #import <sys/resource.h>
+
+// Main-thread only, for the separate unattended measurement package.
+void tide3d_ios_keep_awake(int32_t enabled) {
+    UIApplication.sharedApplication.idleTimerDisabled = enabled != 0;
+}
 
 // Host process CPU only, including worker threads. WebKit subprocesses
 // belong to a different accounting domain. Query between measured windows.

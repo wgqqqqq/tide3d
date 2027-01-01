@@ -206,3 +206,36 @@ test('history swaps only after successful writes, including target restoration',
   history.dispose();
   assert.equal(history.texture, null);
 });
+
+test('leading fog may borrow opaque depth until a second depth reader is registered', () => {
+  const fog = new VolumetricFog(new T.DirectionalLight(), { shadows: false, packDepth: true });
+  const { chain, draws, scene, renderer, target } = rig(fog);
+  const frames = () => {
+    draws.length = 0;
+    chain.render();
+    return draws.filter((d) => d.s === scene).map((d) => d.layout);
+  };
+  assert.deepEqual(frames(), ['color-depth']);
+  const resolve = draws[2].s.children[0].material.uniforms;
+  assert.equal(resolve.imageMap.value, resolve.fullDepth.value);
+  assert.equal(resolve.packedDepth.value, 1);
+  assert.equal(resolve.imageMap.value.renderTarget.tideCameraOutput, undefined);
+  fog.packDepth = false;
+  assert.deepEqual(frames(), ['reflectance-depth', undefined]);
+  assert.notEqual(resolve.imageMap.value, resolve.fullDepth.value);
+  assert.equal(resolve.packedDepth.value, 0);
+  fog.packDepth = true;
+  const extra = new VolumetricFog(new T.DirectionalLight(), { shadows: false });
+  extra.enabled = false;
+  chain.insertPass(extra, 2);
+  assert.deepEqual(frames(), ['reflectance-depth', undefined]);
+  extra.enabled = true;
+  assert.deepEqual(frames(), ['reflectance-depth', undefined]);
+  chain.removePass(extra);
+  renderer.fail = 2;
+  assert.throws(frames, /Injected/);
+  assert.equal(renderer.live, target);
+  renderer.fail = null;
+  assert.deepEqual(frames(), ['color-depth']);
+  for (const resource of [extra, fog, chain]) resource.dispose();
+});

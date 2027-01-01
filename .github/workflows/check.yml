@@ -31,9 +31,16 @@ jobs:
       - run: RUSTUP_TOOLCHAIN=stable sh tools/check-mobile.sh
       - run: cargo +stable fmt --manifest-path bench/Cargo.toml -- --check
       - run: cargo +stable check --locked --manifest-path bench/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
       - name: Verify Beta-1 SDK contract and JS syntax
         run: |
           node tools/three/sdk-contract.mjs
-          for file in examples/web/*.js tools/*.mjs tools/three/*.mjs tools/three/reference/*.mjs bench/*.mjs; do
+          for file in examples/web/*.js tools/*.mjs tools/three/*.mjs tools/three/reference/*.mjs \
+              tools/three/reference/harbor/*.{js,mjs,ts} tools/three/reference/beta2-traffic.ts \
+              tools/three/native/mobile-game.mjs tools/compare/devices.mjs bench/*.mjs; do
             node --check "$file"
           done
+      - name: Check harbor rules, reference simulation and mobile recording invariants
+        run: node --test tools/three/reference/harbor-*.test.mjs tools/compare/devices.test.mjs tools/three/native/game-device.test.mjs

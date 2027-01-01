@@ -132,6 +132,8 @@ export async function boot(config) {
   await import('/bundle.js');
   if (!config) return;
   await globalThis.__tideReady;
+  // The driver already finished a logic-only replay and installed no draw callbacks.
+  if (config.headless) return globalThis.__tideReplayProbe;
   const tracing = config.paced || config.trace;
   const uploads = tracing && config.renderPhases ? [] : null;
   const cpu = [],

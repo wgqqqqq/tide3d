@@ -149,8 +149,10 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   const ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
+  // A procedural node can read UV0 without sampling any texture.
+  const nodeUV = rgb && uv && material.tideReadsUV;
   const solid =
-    !batch.surface && !batch.shade && !material.map && !material.aoMap &&
+    !nodeUV && !batch.surface && !batch.shade && !material.map && !material.aoMap &&
     !(material.anisotropy > 0) && !hasPose(mesh) && ix?.usage !== DynamicDrawUsage &&
     !p.data && !n?.data && !uv?.data && !ix?.data && !rgb?.data;
   const saved = batch.geometry;
@@ -170,6 +172,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   const map = material.map,
     mapped =
       map ||
+      nodeUV ||
       (batch.surface &&
         (visitFactors(material) ||
           material.normalMap ||

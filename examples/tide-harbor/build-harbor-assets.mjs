@@ -91,7 +91,7 @@ await writeFile(
   join(outDir, 'refinery-steel.png'),
   makeTexture(128, (x, y) => {
     const rib = Math.sin((x / 128) * Math.PI * 24) * 14;
-    const rust = hash(x >> 2, y >> 2) > 0.78 ? 1 : 0;
+    const rust = hash(x >> 2, y >> 2) > 0.95 ? 1 : 0;
     const n = (hash(x, y) - 0.5) * 12;
     const r = (rust ? 156 : 56) + rib + n;
     const g = (rust ? 78 : 92) + rib + n;
@@ -104,7 +104,7 @@ await writeFile(
 await writeFile(
   join(outDir, 'lighthouse-plaster.png'),
   makeTexture(128, (x, y) => {
-    const band = (y >> 4) % 2 === 0;
+    const band = (y >> 5) % 2 === 0;
     const n = (hash(x, y) - 0.5) * 14;
     if (band) return [228 + n, 214 + n, 188 + n];
     return [184 + n, 72 + n, 52 + n];
@@ -113,19 +113,77 @@ await writeFile(
 
 // Minimal GLB builder with multiple box primitives + external URI texture bindings
 function boxPrimitive(cx, cy, cz, w, h, d) {
-  const hx = w / 2, hy = h / 2, hz = d / 2;
+  const hx = w / 2,
+    hy = h / 2,
+    hz = d / 2;
   const faces = [
-    [[0, 0, 1], [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]],
-    [[0, 0, -1], [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]],
-    [[1, 0, 0], [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]]],
-    [[-1, 0, 0], [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]],
-    [[0, 1, 0], [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]]],
-    [[0, -1, 0], [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]]],
+    [
+      [0, 0, 1],
+      [
+        [-hx, -hy, hz],
+        [hx, -hy, hz],
+        [hx, hy, hz],
+        [-hx, hy, hz],
+      ],
+    ],
+    [
+      [0, 0, -1],
+      [
+        [hx, -hy, -hz],
+        [-hx, -hy, -hz],
+        [-hx, hy, -hz],
+        [hx, hy, -hz],
+      ],
+    ],
+    [
+      [1, 0, 0],
+      [
+        [hx, -hy, hz],
+        [hx, -hy, -hz],
+        [hx, hy, -hz],
+        [hx, hy, hz],
+      ],
+    ],
+    [
+      [-1, 0, 0],
+      [
+        [-hx, -hy, -hz],
+        [-hx, -hy, hz],
+        [-hx, hy, hz],
+        [-hx, hy, -hz],
+      ],
+    ],
+    [
+      [0, 1, 0],
+      [
+        [-hx, hy, hz],
+        [hx, hy, hz],
+        [hx, hy, -hz],
+        [-hx, hy, -hz],
+      ],
+    ],
+    [
+      [0, -1, 0],
+      [
+        [-hx, -hy, -hz],
+        [hx, -hy, -hz],
+        [hx, -hy, hz],
+        [-hx, -hy, hz],
+      ],
+    ],
   ];
-  const pos = [], norm = [], uv = [], idx = [];
+  const pos = [],
+    norm = [],
+    uv = [],
+    idx = [];
   for (const [n, pts] of faces) {
     const base = pos.length / 3;
-    const coords = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const coords = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ];
     for (let i = 0; i < 4; i++) {
       pos.push(cx + pts[i][0], cy + pts[i][1], cz + pts[i][2]);
       norm.push(n[0], n[1], n[2]);
@@ -136,8 +194,65 @@ function boxPrimitive(cx, cy, cz, w, h, d) {
   return { pos, norm, uv, idx };
 }
 
+// A tapered shell has a continuous horizontal seam and flat end caps.
+// Winding faces outwards, including the tapered lantern roof.
+function drum(cx, y, cz, radius, h, top = radius, segments = 24) {
+  const pos = [],
+    norm = [],
+    uv = [],
+    idx = [];
+  const slope = (radius - top) / h;
+  const scale = 1 / Math.hypot(1, slope);
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const x = Math.cos(2 * Math.PI * u),
+      z = Math.sin(2 * Math.PI * u);
+    for (const j of [0, 1]) {
+      const r = j === 0 ? radius : top;
+      pos.push(cx + x * r, y + j * h, cz + z * r);
+      norm.push(x * scale, slope * scale, z * scale);
+      uv.push(u, 1 - j);
+    }
+    if (i) {
+      const a = 2 * (i - 1);
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  for (const side of [0, 1]) {
+    const base = pos.length / 3;
+    const r = side ? top : radius;
+    for (let i = 0; i < segments; i++) {
+      const a = (2 * Math.PI * i) / segments;
+      const x = Math.cos(a),
+        z = Math.sin(a);
+      pos.push(cx + r * x, y + side * h, cz + r * z);
+      norm.push(0, side ? 1 : -1, 0);
+      uv.push(0.5 + 0.5 * x, 0.5 + 0.5 * z);
+      if (i >= 2) idx.push(base, base + i - 1 + side, base + i - side);
+    }
+  }
+  return { pos, norm, uv, idx };
+}
+
+function railing(x, y, z, radius, height, count = 16) {
+  return Array.from({ length: count }, (_, i) => {
+    const a = (2 * Math.PI * i) / count;
+    return boxPrimitive(
+      x + radius * Math.cos(a),
+      y + height / 2,
+      z + radius * Math.sin(a),
+      0.12,
+      height,
+      0.12,
+    );
+  });
+}
+
 function mergePrims(list) {
-  const pos = [], norm = [], uv = [], idx = [];
+  const pos = [],
+    norm = [],
+    uv = [],
+    idx = [];
   for (const p of list) {
     const base = pos.length / 3;
     pos.push(...p.pos);
@@ -165,7 +280,12 @@ function buildGlb(parts) {
     const pad = (4 - (raw.length % 4)) % 4;
     const padded = pad ? Buffer.concat([raw, Buffer.alloc(pad)]) : raw;
     const viewIndex = bufferViews.length;
-    bufferViews.push({ buffer: 0, byteOffset, byteLength: raw.length, ...(target ? { target } : {}) });
+    bufferViews.push({
+      buffer: 0,
+      byteOffset,
+      byteLength: raw.length,
+      ...(target ? { target } : {}),
+    });
     buffers.push(padded);
     byteOffset += padded.length;
     return viewIndex;
@@ -193,7 +313,14 @@ function buildGlb(parts) {
     const iv = pushBuf(iArr, 34963);
 
     const pa = accessors.length;
-    accessors.push({ bufferView: pv, componentType: 5126, count: pArr.length / 3, type: 'VEC3', min, max });
+    accessors.push({
+      bufferView: pv,
+      componentType: 5126,
+      count: pArr.length / 3,
+      type: 'VEC3',
+      min,
+      max,
+    });
     const na = accessors.length;
     accessors.push({ bufferView: nv, componentType: 5126, count: nArr.length / 3, type: 'VEC3' });
     const ua = accessors.length;
@@ -214,14 +341,16 @@ function buildGlb(parts) {
 
     meshes.push({
       name: part.name,
-      primitives: [{ attributes: { POSITION: pa, NORMAL: na, TEXCOORD_0: ua }, indices: ia, material: matIdx }],
+      primitives: [
+        { attributes: { POSITION: pa, NORMAL: na, TEXCOORD_0: ua }, indices: ia, material: matIdx },
+      ],
     });
     nodes.push({ name: part.name, mesh: i });
   }
 
   const bin = Buffer.concat(buffers);
   const gltf = {
-    asset: { version: '2.0', generator: 'Tide3D Beta-2 Harbor Asset Builder' },
+    asset: { version: '2.0', generator: 'Tide3D Harbor Asset Builder' },
     scene: 0,
     scenes: [{ nodes: nodes.map((_, i) => i) }],
     nodes,
@@ -269,18 +398,34 @@ await writeFile(
       name: 'refinery-tanks',
       matName: 'refinery',
       mesh: mergePrims([
-        boxPrimitive(-4.2, 6.2, -1.5, 6.8, 8.4, 6.8),
-        boxPrimitive(4.2, 5.4, -1.5, 6.2, 6.8, 6.2),
+        drum(-4.2, 2, -1.5, 3.45, 8.4),
+        drum(4.2, 2, -1.5, 3.1, 6.8),
         boxPrimitive(0, 4.4, 3.6, 12.5, 4.8, 4.0),
-        boxPrimitive(6.6, 11.2, -3.5, 1.8, 12.0, 1.8),
+        drum(7, 2, -4.96, 1, 15.2, 0.63),
       ]),
       roughness: 0.56,
       metalness: 0.62,
     },
     {
+      name: 'refinery-pipes',
+      mesh: mergePrims([
+        ...[4, 7, 10.43].map((y) => drum(-4.2, y, -1.5, 3.55, 0.18)),
+        ...[4, 7, 8.81].map((y) => drum(4.2, y, -1.5, 3.18, 0.18)),
+        ...railing(-4.2, 10.51, -1.5, 3.32, 1.07),
+        drum(-4.2, 11.5, -1.5, 3.38, 0.12),
+        drum(-4.2, 11.61, -1.5, 0.68, 0.71),
+        ...[11, 13, 15].map((y) => drum(7, y, -4.96, 0.86, 0.73)),
+        ...[-1, 1].map((i) => boxPrimitive(0, 7.32, 3.46 + i * 0.87, 14, 0.37, 0.37)),
+        ...[-1, 1].map((i) => boxPrimitive(i * 6.92, 4.71, 4.33, 0.37, 5.58, 0.37)),
+      ]),
+      color: [0.92, 0.49, 0.122, 1],
+      roughness: 0.5,
+      metalness: 0.45,
+    },
+    {
       name: 'refinery-beacons',
       mesh: mergePrims([
-        boxPrimitive(6.6, 17.5, -3.5, 2.1, 0.7, 2.1),
+        drum(7, 17.2, -4.96, 0.68, 0.49),
         boxPrimitive(0, 7.1, 5.7, 4.2, 0.5, 0.3),
       ]),
       color: [1.0, 0.68, 0.22, 1.0],
@@ -308,23 +453,50 @@ await writeFile(
     {
       name: 'lighthouse-tower',
       matName: 'lighthouse',
-      mesh: mergePrims([
-        boxPrimitive(2.2, 8.8, -1.0, 5.6, 12.0, 5.6),
-        boxPrimitive(2.2, 17.8, -1.0, 4.2, 6.0, 4.2),
-        boxPrimitive(2.2, 21.4, -1.0, 5.4, 1.2, 5.4),
-        boxPrimitive(2.2, 26.2, -1.0, 4.4, 1.8, 4.4),
-      ]),
+      mesh: drum(2.2, 2.75, -1, 3.35, 17.93, 2.12, 36),
       roughness: 0.72,
       metalness: 0.1,
     },
     {
       name: 'lighthouse-gallery',
       mesh: mergePrims([
-        boxPrimitive(2.2, 23.6, -1.0, 3.4, 3.2, 3.4),
+        drum(2.2, 2.75, -1, 3.45, 0.7),
+        drum(2.2, 20.56, -1, 2.19, 0.97, 3.19),
+        drum(2.2, 21.51, -1, 3.34, 0.4),
+        drum(2.2, 21.89, -1, 2.06, 0.52),
+        ...railing(2.2, 21.9, -1, 3.21, 1.08, 20),
+        ...railing(2.2, 22.37, -1, 1.96, 2.93, 10),
+        drum(2.2, 25.22, -1, 2.48, 0.36),
+        drum(2.2, 27.53, -1, 0.104, 2.52),
+        ...[6.5, 10.3, 14.1, 17.9].flatMap((y) => [
+          boxPrimitive(2.2, y, -1, 0.83, 1.46, 7.1 - 0.14 * (y - 2.75)),
+          boxPrimitive(2.2, y, -1, 7.1 - 0.14 * (y - 2.75), 1.46, 0.83),
+        ]),
+        boxPrimitive(2.2, 4.33, 2.35, 1.44, 2.99, 0.47),
+        boxPrimitive(-5, 4.52, 5.49, 1.65, 2.42, 0.18),
       ]),
-      color: [0.35, 0.42, 0.5, 1.0],
-      roughness: 0.28,
-      metalness: 0.5,
+      color: [0.042, 0.095, 0.143, 1.0],
+      roughness: 0.39,
+      metalness: 0.52,
+    },
+    {
+      name: 'lighthouse-cap',
+      mesh: mergePrims([
+        drum(2.2, 25.56, -1, 2.52, 2.19, 0.28, 32),
+        drum(2.2, 27.64, -1, 0.45, 0.38),
+        boxPrimitive(-5, 6.71, 2.2, 5.8, 0.6, 7.1),
+        boxPrimitive(2.84, 29.63, -1, 1.28, 0.66, 0.08),
+      ]),
+      color: [0.61, 0.091, 0.042, 1],
+    },
+    {
+      name: 'lighthouse-bunkhouse',
+      mesh: mergePrims([
+        ...[-0.1, 1.83, 3.57].map((z) => boxPrimitive(-5, 4.86, z, 5.28, 1.32, 1.16)),
+        boxPrimitive(2.2, 5.88, 2.25, 1.85, 0.16, 0.86),
+      ]),
+      emissive: [0.94, 0.47, 0.15],
+      color: [1, 0.81, 0.27, 1],
     },
   ]),
 );

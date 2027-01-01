@@ -96,6 +96,9 @@ export class RegionFlow {
     return goal !== to ? goal : goal === this.home[i] ? this.away[i] : this.home[i];
   }
   move(closed, region = 0) {
+    const multi = closed instanceof Set;
+    const detour = multi || closed >= 0;
+    const names = this.names;
     const {
       links,
       lookup,
@@ -118,7 +121,7 @@ export class RegionFlow {
       width,
     } = this;
     if (closed !== this.closed || region !== this.region) {
-      if (closed >= 0) {
+      if (detour) {
         if (this.detourEdge !== closed) {
           this.detourEdge = closed;
           this.detour = this.road.plan(closed);
@@ -132,7 +135,7 @@ export class RegionFlow {
             this.rerouted++;
         }
       }
-      this.next = closed < 0 ? open : this.detour;
+      this.next = detour ? this.detour : open;
       this.closed = closed;
       this.region = region;
     }
@@ -145,7 +148,7 @@ export class RegionFlow {
         end = first + width,
         b = r * n,
         f = r * links.length;
-      const next = r === region && closed >= 0 ? this.next : open;
+      const next = r === region && detour ? this.next : open;
       priority.fill(-1);
       for (let i = first; i < end; i++) {
         const a = ahead[i],
@@ -160,7 +163,8 @@ export class RegionFlow {
         const last = tail[f + lookup[via * n + hop]];
         if (last >= 0 && p[last] < 2 * gap) continue;
         const other = priority[via];
-        if (other < 0 || age[i] > age[other]) priority[via] = i;
+        if (other < 0 || age[i] > age[other] ||
+          (names && age[i] === age[other] && names[i] < names[other])) priority[via] = i;
       }
       busy.fill(0, b, b + n);
       for (let i = first; i < end; i++) {
@@ -187,7 +191,7 @@ export class RegionFlow {
             goal[i] = goal[i] === home[i] ? away[i] : home[i];
           }
           link = links[dest];
-          if (r === region && link.edge === closed) this.violations++;
+          if (r === region && (multi ? closed.has(link.edge) : link.edge === closed)) this.violations++;
         } else {
           d = Math.min(d, Math.max(0, link.length - gap - p[i]));
           p[i] += d;
@@ -199,7 +203,7 @@ export class RegionFlow {
           age[i]++;
           waiting++;
         } else age[i] = 0;
-        if (r === region && link.edge === closed) occupants++;
+        if (r === region && (multi ? closed.has(link.edge) : link.edge === closed)) occupants++;
         if (next[link.to * n + this.target(i, link.to)] < 0) stranded++;
       }
     }

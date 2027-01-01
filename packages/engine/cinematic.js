@@ -454,9 +454,13 @@ export class VolumetricFog extends CameraEffect {
 uniform mat4 viewWorld,shadowClip;
 uniform vec4 projectionData,settings,air;
 uniform vec3 sunDir,sunColor,ambient,boxMin,boxMax;
+uniform vec2 depthSize;
 uniform sampler2D shadowTex;
 void main(){
- float depth=texture2D(imageMap,vUv).a;
+ // Color targets filter linearly. Fetch the nearest depth sample even
+ // when borrowing the scene alpha channel for the low-res scatter pass.
+ vec2 st=depthSize.x>0. ? (floor(vUv*depthSize)+.5)/max(depthSize,vec2(1.)) : vUv;
+ float depth=texture2D(imageMap,st).a;
  vec3 ray=vec3((vUv*2.-1.+projectionData.zw)/projectionData.xy,-1.);
  float dist=min(depth*length(ray),settings.y);
  vec3 dir=normalize(mat3(viewWorld)*ray);
@@ -494,11 +498,13 @@ void main(){
       boxMin: new Vector3(),
       boxMax: new Vector3(),
       shadowTex: null,
+      depthSize: new Vector2(),
     },
   );
   #combine = new Filter(
     `
 uniform sampler2D scattering,coarseDepth,fullDepth;
+uniform float packedDepth;
 uniform vec2 size;
 void main(){
  float z=texture2D(fullDepth,vUv).a;
@@ -514,13 +520,14 @@ void main(){
  }
  fog/=max(sum,1.e-9);
  vec4 c=texture2D(imageMap,vUv);
- gl_FragColor=vec4(c.rgb*fog.a+fog.rgb,c.a);
+ gl_FragColor=vec4(c.rgb*fog.a+fog.rgb,packedDepth>0. ? 1. : c.a);
 }`,
-    { scattering: null, coarseDepth: null, fullDepth: null, size: new Vector2() },
+    { scattering: null, coarseDepth: null, fullDepth: null, size: new Vector2(), packedDepth: 0 },
   );
   constructor(
     light,
     {
+      packDepth = false,
       density = 0.018,
       heightFalloff = 0.15,
       anisotropy = 0.55,
@@ -537,6 +544,7 @@ void main(){
     super();
     this.depth = new DirectionalDepth(light, shadowSize);
     Object.assign(this, {
+      packDepth,
       density,
       heightFalloff,
       anisotropy,
@@ -584,8 +592,11 @@ void main(){
       .set(light.color.r, light.color.g, light.color.b)
       .multiplyScalar(light.visible ? light.intensity / (4 * Math.PI) : 0);
     u.ambient.value.copy(this.ambient);
+    const packed = frame.depth === input.texture;
+    u.depthSize.value.set(packed ? frame.width : 0, packed ? frame.height : 0);
     this.#scatter.draw(frame, frame.depth, this.#volume);
     const c = this.#combine.u;
+    c.packedDepth.value = Number(packed);
     c.fullDepth.value = frame.depth;
     c.scattering.value = this.#volume.textures[0];
     c.coarseDepth.value = this.#volume.textures[1];

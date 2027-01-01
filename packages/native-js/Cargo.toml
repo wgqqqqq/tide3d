@@ -15,7 +15,7 @@ tide3d = { path = "../.." }
 nsh-gpu = { version = "=0.11.0", optional = true }
 tide3d-gltf = { path = "../../crates/tide3d-gltf" }
 tide3d-three = { path = "../three", features = ["live-targets"] }
-rquickjs = { version = "0.9", features = ["array-buffer"] }
+rquickjs = { version = "0.9", features = ["array-buffer", "macro"] }
 serde_json.workspace = true
 gif = "0.14.2"
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }

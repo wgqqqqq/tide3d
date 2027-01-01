@@ -11,7 +11,7 @@ import {
 import { ColorGrade, PlanarReflection, fullscreen, displayExposure } from './effects.js';
 import { displayTransform } from './bloom-glsl.js';
 export { GTAOPass } from './gtao.js';
-import { CameraEffect, CameraVelocity, FilmPass, TemporalAAPass } from './cinematic.js';
+import { CameraEffect, CameraVelocity, FilmPass, TemporalAAPass, VolumetricFog } from './cinematic.js';
 export { AutoExposurePass, CameraLayerPass, DirectionalDepth, DynamicResolution, FilmPass,
   FrameHistory, HDRPyramid, LocalProbePass, ReflectionProbe, MotionBlurPass, TemporalAAPass, VolumetricFog } from './cinematic.js';
 
@@ -687,11 +687,11 @@ export class EffectComposer {
     const surface = passes.some(
       (p) => p.isGTAOPass || p.needsSurface || p.uniforms?.tNormalMaterial?.value === null,
     );
-    // A lone Bokeh can borrow alpha for one draw. With other depth consumers,
+    // The first opaque effect can borrow alpha for one draw. With other depth consumers,
     // keep the independent layout even if a consumer is temporarily disabled.
     const packed =
       !world.pipeline &&
-      passes[0] instanceof BokehPass &&
+      (passes[0] instanceof BokehPass || (passes[0] instanceof VolumetricFog && passes[0].packDepth)) &&
       this.passes.filter(needsDepth).length === 1;
     if (surface || depth) {
       const { camera } = world;

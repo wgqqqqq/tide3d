@@ -69,3 +69,46 @@ test('invalid observations and rejected restores preserve live state', () => {
   ledger.dispose();
   assert.throws(() => ledger.restore(saved), /disposed/);
 });
+
+test('the fleet uses committed IDs outside the draw window and across reordered restores', () => {
+  const road = new RoadNetwork({
+    nodes: [0, 20, 40, 60].map((x) => ({ x, z: 0 })),
+    edges: [[0, 1], [1, 2], [2, 3]],
+  });
+  const cart = { id: 'cart', from: 0, to: 1, goal: 3, speed: 12 };
+  const decoy = { id: 'other', from: 2, to: 3, goal: 3, speed: 10 };
+  const emptyView = { minX: 100, minZ: 100, maxX: 110, maxZ: 110 };
+  let ledger = new Delivery(plan);
+  let flow = new NetworkFlow(road, { agents: [decoy, cart] });
+  const reference = new Delivery(plan);
+  assert.throws(() => ledger.observeNetwork(flow), /tick/);
+  const wrong = new NetworkFlow(road, { agents: [decoy] });
+  wrong.step();
+  assert.throws(() => ledger.observeNetwork(wrong), /carrier/);
+  wrong.dispose();
+  assert.throws(() => ledger.observeNetwork(wrong), /disposed/);
+  let receipts = 0;
+  for (let tick = 1; tick <= 800; tick++) {
+    flow.step(-1, emptyView, emptyView);
+    assert.equal(flow.stats.visible, 0);
+    receipts += ledger.observeNetwork(flow);
+    assert.equal(flow.stats.poseBytes, 0);
+    assert.equal(ledger.observeNetwork(flow), 0);
+    reference.observe(tick, 'parts', 'cart', flow.get('cart'));
+    ledger.assertAt(tick);
+    if (tick === 120) {
+      const saved = flow.snapshot();
+      flow.dispose();
+      flow = new NetworkFlow(road, { agents: [cart, decoy] }, saved);
+      ledger.restore(ledger.snapshot());
+    }
+  }
+  assert.equal(receipts, 1);
+  assert.equal(ledger.stock('bench'), 2);
+  assert.equal(ledger.snapshot(), reference.snapshot());
+  ledger.dispose();
+  assert.throws(() => ledger.observeNetwork(flow), /disposed/);
+  flow.dispose();
+  reference.dispose();
+  road.dispose();
+});

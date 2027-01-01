@@ -201,8 +201,10 @@ interface NormalSlots extends ColorSlots {
   receivedShadowPositionNode: NodeExpression | null;
   normalNode: NodeExpression | null;
 }
-interface SurfaceSlots extends NormalSlots {
+interface VertexSlots {
   positionNode: NodeExpression | null;
+}
+interface SurfaceSlots extends NormalSlots, VertexSlots {
   worldNormalNode: NodeExpression | null;
   emissiveNode: NodeExpression | null;
   directGainNode: NodeExpression | null;
@@ -211,10 +213,10 @@ interface SurfaceSlots extends NormalSlots {
   roughnessNode: NodeExpression | null;
   metalnessNode: NodeExpression | null;
 }
-export interface MeshBasicNodeMaterial extends ColorSlots {}
+export interface MeshBasicNodeMaterial extends ColorSlots, VertexSlots {}
 export class MeshBasicNodeMaterial extends MeshBasicMaterial {
   readonly isMeshBasicNodeMaterial: true;
-  constructor(params?: MeshBasicMaterialParameters & Partial<ColorSlots>);
+  constructor(params?: MeshBasicMaterialParameters & Partial<ColorSlots & VertexSlots>);
 }
 export interface MeshPhongNodeMaterial extends NormalSlots {}
 export class MeshPhongNodeMaterial extends MeshPhongMaterial {

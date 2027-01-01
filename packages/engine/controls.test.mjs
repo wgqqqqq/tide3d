@@ -24,7 +24,7 @@ const { Game, levels: levelsSystem, audio: audioSystem, ui: uiSystem, GamePanel 
 hooks.deregister();
 
 const hostScript = readFileSync(new URL('../native-js/src/host.js', import.meta.url), 'utf8');
-function setup(t, native = true) {
+function setup(t, native = true, options = {}) {
   const bridge = { __native: { stopSounds() {} } };
   runInNewContext(hostScript, bridge);
   const { document, addEventListener, removeEventListener, __tideHost } = bridge;
@@ -53,6 +53,7 @@ function setup(t, native = true) {
     panelInput: true,
     look: true,
     keys: { KeyF: 'attack', KeyW: 'up' },
+    ...options,
   }).start();
   return { game, canvas, ...bridge };
 }
@@ -60,6 +61,40 @@ function setup(t, native = true) {
 const controls = () =>
   new GamePanel(8, 4).button('attack', 0, 0, 8, 4, { hold: true }).button('jump', 4, 0, 4, 2);
 const bounds = { x: 0.5, y: 0.5, width: 0.5, height: 0.5 };
+
+test('native panel buttons and scene pointers keep their original contact through release', (t) => {
+  const { game, __touch: send, __resize: resize, addEventListener } = setup(t, true, {
+    touch: false,
+    look: false,
+  });
+  resize(800, 400);
+  game.ui.mount(controls(), bounds);
+  const edges = [];
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+    addEventListener(type, (e) => edges.push([type, e.pointerId, e.clientX, e.clientY]));
+  }
+  send(1, 'start', 0.25, 0.25);
+  send(1, 'start', 0.25, 0.25);
+  send(2, 'start', 0.625, 0.875);
+  send(1, 'move', 0.625, 0.875);
+  send(2, 'move', 0.25, 0.25);
+  game.step();
+  assert.equal(game.input.held('attack'), true);
+  send(1, 'end', 0.625, 0.875);
+  send(2, 'end', 0.25, 0.25);
+  send(1, 'start', 0.75, 0.25);
+  send(1, 'cancel', 0.75, 0.25);
+  game.step();
+  assert.equal(game.input.held('attack'), false);
+  assert.deepEqual(edges, [
+    ['pointerdown', 1, 200, 100],
+    ['pointermove', 1, 500, 350],
+    ['pointerup', 1, 500, 350],
+    ['pointerdown', 1, 600, 100],
+    ['pointercancel', 1, 600, 100],
+  ]);
+  game.stop();
+});
 
 test('pressed preserves taps across both tick phases and clears on every catch-up step', (t) => {
   const { game } = setup(t);

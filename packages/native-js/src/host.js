@@ -171,11 +171,11 @@
       preventDefault() {},
     });
   root.__blur = () => windowEvents.dispatchEvent({ type: 'blur' });
-  // The engine gesture adapter owns normalized touch input when installed.
-  // A standalone scene receives the same window pointer edges as on Web.
+  // Only an explicit false passes a contact through to the scene. Older
+  // adapters returning undefined continue to own the entire gesture.
   const touchEdges = { start: 'pointerdown', move: 'pointermove', end: 'pointerup', cancel: 'pointercancel' };
   root.__touch = (id, phase, x, y) => {
-    if (root.__tideHost.touch) return root.__tideHost.touch(id, phase, x, y);
+    if (root.__tideHost.touch && root.__tideHost.touch(id, phase, x, y) !== false) return;
     windowEvents.dispatchEvent({
       type: touchEdges[phase],
       clientX: x * root.innerWidth,

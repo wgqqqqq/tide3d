@@ -260,3 +260,68 @@ fn checkpoint_requires_each_in_flight_load_and_rejects_future_receipts() {
     assert!(reload.validate_at(1).is_err());
     assert!(reload.validate_at(u64::MAX).is_err());
 }
+
+#[test]
+fn a_missing_carrier_rejects_the_whole_batch_before_the_first_credit() {
+    let mut plan: Plan = serde_json::from_str(ROAD).unwrap();
+    plan.sites[0].stock = 2;
+    plan.orders.push(Order {
+        id: "second".into(),
+        carrier: "missing".into(),
+        from: "depot".into(),
+        to: "store".into(),
+        quantity: 1,
+    });
+    let mut ledger = Delivery::from_plan(plan).unwrap();
+    let mut network = line();
+    network.identify(&["van"], None).unwrap();
+    for _ in 0..239 {
+        network.step(None).unwrap();
+    }
+    let before = ledger.snapshot();
+    assert!(
+        ledger
+            .observe_fleet(&network)
+            .unwrap_err()
+            .contains("missing")
+    );
+    assert_eq!(ledger.snapshot(), before);
+    assert!(
+        ledger
+            .observe_network(&network, "parcel", "van", 0)
+            .unwrap()
+    );
+}
+
+#[test]
+fn fleet_and_individual_receipts_match_through_a_detour_and_return() {
+    let mut network = line();
+    network.identify(&["van"], None).unwrap();
+    let mut fleet = Delivery::new(ROAD, "").unwrap();
+    let mut single = Delivery::new(ROAD, "").unwrap();
+    assert!(fleet.observe_fleet(&network).is_err());
+    let mut received = 0;
+    for tick in 1..=1000 {
+        network.step((tick <= 462).then_some(1)).unwrap();
+        let count = fleet.observe_fleet(&network).unwrap();
+        received += count;
+        assert_eq!(fleet.observe_fleet(&network), Ok(0));
+        assert_eq!(
+            count == 1,
+            single
+                .observe_network(&network, "parcel", "van", 0)
+                .unwrap()
+        );
+        fleet.validate_at(tick).unwrap();
+        if tick == 500 || tick == 900 {
+            assert_eq!(fleet.snapshot(), single.snapshot());
+            fleet = Delivery::new(ROAD, &fleet.snapshot()).unwrap();
+        }
+    }
+    assert_eq!(received, 1);
+    assert_eq!(fleet.snapshot(), single.snapshot());
+    let mut older = line();
+    older.identify(&["van"], None).unwrap();
+    older.step(None).unwrap();
+    assert!(fleet.observe_fleet(&older).is_err());
+}

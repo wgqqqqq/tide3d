@@ -1,5 +1,5 @@
 //! JSON is limited to creation and checkpoints. Each fixed-step observation
-//! carries one authoritative pose, never the scene or the full manifest.
+//! carries one authoritative pose or borrows a named network for the whole fleet.
 use tide3d::world::delivery::Delivery;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -27,6 +27,14 @@ impl DeliveryLedger {
             return Err("Expected a positive safe integer delivery tick".into());
         }
         self.0.observe(tick as u64, order, carrier, x, z)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = observeNetwork))]
+    pub fn observe_network(
+        &mut self,
+        network: &crate::network::NetworkBatch,
+    ) -> Result<usize, String> {
+        self.0.observe_fleet(&network.world)
     }
 
     pub fn stock(&self, site: &str) -> Result<f64, String> {

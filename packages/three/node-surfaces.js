@@ -139,11 +139,11 @@ function factoredSurface(material, elapsed) {
 }
 
 export function nodeSurface(material, elapsed, webGLDepth) {
-  if (
-    material.isMeshBasicMaterial ||
-    (material.normalNode && material.normalNode.op !== 'normalMap')
-  )
-    return null;
+  // An unlit position graph can share the driven vertex path with the
+  // lit pass, preserving instance colors and depth in selection buffers.
+  if (material.isMeshBasicMaterial)
+    return material.positionNode ? programSurface(material, elapsed, sample, webGLDepth) : null;
+  if (material.normalNode && material.normalNode.op !== 'normalMap') return null;
   const view =
     (!material.positionNode &&
     !material.worldNormalNode &&

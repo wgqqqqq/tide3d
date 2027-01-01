@@ -141,8 +141,8 @@ function nodeMaterial(base) {
       if (
         node != null &&
         ((['normalNode', 'receivedShadowPositionNode'].includes(key) && this.isMeshBasicMaterial) ||
+          (key === 'positionNode' && !this.isMeshStandardMaterial && !this.isMeshBasicMaterial) ||
           ([
-            'positionNode',
             'worldNormalNode',
             'emissiveNode',
             'directGainNode',
