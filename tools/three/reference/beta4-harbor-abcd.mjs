@@ -94,13 +94,16 @@ for (const population of ladder) {
       }
       await record(label, { ...raw, saveHash: sha(saveText) });
       const hash = checkTrial(group, run, population, manifest, audit);
-      saveHash ??= hash;
-      assert.equal(hash, saveHash, 'Save bytes differ for ' + label);
+      if (saveHash === undefined) saveHash = hash;
+      else assert.equal(hash, saveHash, 'Save bytes differ for ' + label);
       const p = run.profile;
       const device = { backend: p.backend, adapter: p.adapter, browser: p.browser };
       if (audit) {
         devices[group] = device;
         proof[group] = run;
+        // Group A's audited state was verified by checkTrial. It now serves
+        // as the reference for other groups and all independent timing runs.
+        if (group === 'A') return;
         for (const [i, checkpoint] of p.checkpoints.entries()) {
           const reference = proof.A.profile.checkpoints[i];
           sameState(reference.harbor, checkpoint.harbor, label + '.' + checkpoint.tick);
@@ -110,14 +113,12 @@ for (const population of ladder) {
             'Different workload at ' + label + ' ' + checkpoint.tick,
           );
         }
-        if (group !== 'A') {
-          const base = group === 'D' ? 'C' : 'A',
-            pair = base + group;
-          pixels[pair] = shots.map((tick, i) => ({
-            tick,
-            ...comparePixels(proof[base].samples[i], samples[i], pair),
-          }));
-        }
+        const base = group === 'D' ? 'C' : 'A',
+          pair = base + group;
+        pixels[pair] = shots.map((tick, i) => ({
+          tick,
+          ...comparePixels(proof[base].samples[i], samples[i], pair),
+        }));
       } else {
         assert.deepEqual(device, devices[group]);
         timings[group].push(p);

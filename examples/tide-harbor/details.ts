@@ -10,8 +10,44 @@ export function detailKit(level: Level, black?: T.MeshBasicMaterial) {
     black ?? level.own(new T.MeshStandardMaterial({ roughness: 0.72, metalness: 0.13 }));
   const tile = black ?? level.own(new T.MeshStandardMaterial({ roughness: 0.91 }));
   const lamp = black ?? level.own(new T.MeshBasicMaterial());
+  // Remember shapes and paints, never a cell's instances or world positions.
+  // Different facades share a small set of window and trim sizes.
+  type Shape = {
+    height: number;
+    depth: number;
+    yaw: number;
+    matrix: Float32Array;
+    scale: number;
+  };
+  const shapes = new Map<number, Shape[]>();
+  const paints = new Map<number, T.Color>();
   const pose = new T.Object3D();
-  const tint = new T.Color();
+  function shape(width: number, height: number, depth: number, yaw: number) {
+    let list = shapes.get(width);
+    if (!list) {
+      list = [];
+      shapes.set(width, list);
+    }
+    for (const item of list)
+      if (item.height === height && item.depth === depth && item.yaw === yaw) return item;
+    pose.scale.set(width, height, depth);
+    pose.rotation.y = yaw;
+    pose.updateMatrix();
+    const matrix = new Float32Array(pose.matrix.elements);
+    // Match InstancedMesh.computeBoundingSphere after the Float32 conversion.
+    const scale = new T.Matrix4().fromArray(matrix).getMaxScaleOnAxis();
+    const item = { height, depth, yaw, matrix, scale };
+    list.push(item);
+    return item;
+  }
+  function pigment(rgb: number) {
+    let color = paints.get(rgb);
+    if (!color) {
+      color = new T.Color(rgb);
+      paints.set(rgb, color);
+    }
+    return color;
+  }
   return (group: T.Group) => {
     const meshes: T.InstancedMesh[] = [];
     function parts(geometry: T.BufferGeometry, material: T.Material, shadow = false) {
@@ -23,17 +59,32 @@ export function detailKit(level: Level, black?: T.MeshBasicMaterial) {
         build() {
           if (!items.length) return;
           const inst = new T.InstancedMesh(geometry, material, items.length / 8);
-          for (let i = 0; i < items.length; i += 8) {
-            pose.position.fromArray(items, i + 1);
-            pose.scale.fromArray(items, i + 4);
-            pose.rotation.y = items[i + 7];
-            pose.updateMatrix();
-            inst.setMatrixAt(i / 8, pose.matrix);
-            if (!black) inst.setColorAt(i / 8, tint.setHex(items[i]));
+          const m = inst.instanceMatrix.array;
+          if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+          // Both unit geometries are centred on their local origin.
+          const radius = geometry.boundingSphere!.radius;
+          const bound = new T.Sphere();
+          const piece = new T.Sphere();
+          for (let i = 0, k = 0; i < items.length; i += 8, k += 16) {
+            const part = shape(items[i + 4], items[i + 5], items[i + 6], items[i + 7]);
+            m.set(part.matrix, k);
+            m[k + 12] = items[i + 1];
+            m[k + 13] = items[i + 2];
+            m[k + 14] = items[i + 3];
+            if (!black) inst.setColorAt(i / 8, pigment(items[i]));
+
+            // Skip the union for instances already inside the accumulated sphere.
+            piece.center.fromArray(m, k + 12);
+            piece.radius = radius * part.scale;
+            const slack = bound.radius - piece.radius;
+            if (slack < 0 || bound.center.distanceToSquared(piece.center) > slack * slack)
+              bound.union(piece);
           }
+          inst.instanceMatrix.needsUpdate = true;
+          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+          inst.boundingSphere = bound;
           inst.castShadow = !black && shadow;
           inst.receiveShadow = !black && material !== lamp;
-          inst.computeBoundingSphere();
           group.add(inst);
           meshes.push(inst);
           items.length = 0;
