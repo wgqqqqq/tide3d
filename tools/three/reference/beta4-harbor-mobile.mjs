@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { batterySample, discover, select, readAppFile } from '../../compare/devices.mjs';
 import { prepare, buildMobile } from './harbor/soak-build.mjs';
 import { analyze, checkProgress, checkSession, intervals } from './harbor/soak-report.mjs';
-import { androidScreen, displayReport } from './harbor/display.mjs';
+import { androidScreen, presentation, displayFailure } from './harbor/display.mjs';
 import { checkPair } from './harbor/soak-check.mjs';
 import { progressKey } from './harbor/soak.js';
 
@@ -53,7 +53,10 @@ if (command === 'build') {
     (virtual ? (platform === 'ios' ? process.env.SIM : process.env.ANDROID_SERIAL) : undefined);
   assert.ok(id, 'Select a device from node tools/compare/devices.mjs list');
   const target = select(discover(platform, id).targets, id, !virtual);
-  assert.equal(target.kind, virtual ? (platform === 'ios' ? 'simulator' : 'emulator') : 'physical');
+  assert.equal(
+    target.kind,
+    virtual ? (platform === 'ios' ? 'simulator' : 'emulator') : 'physical',
+  );
   if (command === 'run') {
     assert.ok(virtual && !values.since, 'Use build and collect for signed physical packages');
     process.env[platform === 'ios' ? 'SIM' : 'ANDROID_SERIAL'] = id;
@@ -89,6 +92,8 @@ async function collect(target, digest, since) {
     external = [];
   const screen = platform === 'android' ? androidScreen(id, launch) : null;
   screen?.poll();
+  const metal = platform === 'ios' && initial.timeline?.displaySource === 'MTLDrawable';
+  let drawableTrace;
   let progress;
   const deadline = Date.now() + 1300000;
   let lastPresent = initial.presentCalls,
@@ -170,10 +175,18 @@ async function collect(target, digest, since) {
       const { first, last } = checkProgress(minutes[0], progress);
       await write('progress', progress);
       if (minutes.length === 20 && last.wallMs - first.wallMs >= 1200000) {
+        if (metal) {
+          // The asynchronous drawable callbacks for the last minute may
+          // still be pending. Never reuse a prior launch's snapshot.
+          try {
+            const trace = read('game-display.json');
+            if (trace.launchUnixMs === launch) drawableTrace = trace;
+          } catch {
+            // devicectl reports a missing file as a failed copy.
+          }
+        }
         if (
-          !screen ||
-          screen.complete() ||
-          screen.trace.error ||
+          (metal ? drawableTrace : !screen || screen.complete() || screen.trace.error) ||
           last.wallMs - first.wallMs >= 1215000
         )
           break;
@@ -189,31 +202,40 @@ async function collect(target, digest, since) {
       const remaining = next - Date.now();
       if (remaining <= 0) break;
       await delay(
-        screen && !screen.trace.error && !screen.complete() ? Math.min(350, remaining) : remaining,
+        screen && !screen.trace.error && !screen.complete()
+          ? Math.min(350, remaining)
+          : remaining,
       );
     }
   }
   assert.equal(read('game-session.json').launchUnixMs, launch);
   const report = analyze({ device, minutes, progress, digest, since, virtual, external });
-  if (screen) {
-    const { trace } = screen;
+  if (screen || metal) {
+    const trace = screen?.trace ??
+      drawableTrace ?? {
+        source: 'MTLDrawable',
+        launchUnixMs: launch,
+        error: 'No snapshot for this launch',
+      };
+    const fromDisplay = (input) => presentation(device, minutes.at(-1), input);
+    let current;
     try {
-      report.displayTiming = displayReport(device, launch, trace);
-      await write('display', trace);
+      current = fromDisplay(trace);
     } catch (error) {
       // A late or interrupted collector can still recover the host trace.
       // Never replace an earlier complete compositor recording with a partial one.
       await write('display-partial', trace);
       try {
         const recorded = JSON.parse(await readFile(join(dir, 'display.json'), 'utf8'));
-        report.displayTiming = displayReport(device, launch, recorded);
+        report.displayTiming = fromDisplay(recorded);
       } catch {
-        report.displayError =
-          error.code === 'ERR_ASSERTION'
-            ? error.message.split('\n')[0]
-            : 'Display timestamps unavailable';
+        report.displayError = displayFailure(error);
         console.warn('No complete display recording:', report.displayError);
       }
+    }
+    if (current) {
+      await write('display', trace);
+      report.displayTiming = current;
     }
   }
   await write('report', report);

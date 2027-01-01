@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { androidLayer, displayReport, latency, mergeHistory } from './harbor/display.mjs';
+import {
+  androidLayer,
+  displayReport,
+  latency,
+  mergeHistory,
+  metalReport,
+} from './harbor/display.mjs';
 
 const layer = 'VRI-dev.tide3d.soak/android.app.NativeActivity#424';
 const device = { kind: 'emulator', platform: 'android' };
@@ -63,7 +69,9 @@ test('separate twenty-minute presentation windows preserve time gaps and long up
   assert.throws(() => displayReport(metal, launch, trace));
   assert.throws(() => displayReport(device, launch + 1, trace));
   assert.throws(() => displayReport(device, launch, { ...trace, error: 'Lost polling overlap' }));
-  assert.throws(() => displayReport(device, launch, { ...trace, stampsNs: stampsNs.slice(0, -1) }));
+  assert.throws(() =>
+    displayReport(device, launch, { ...trace, stampsNs: stampsNs.slice(0, -1) }),
+  );
 });
 
 test('a compositor timestamp gap is included even when no new frame is submitted', () => {
@@ -86,4 +94,77 @@ test('a compositor timestamp gap is included even when no new frame is submitted
   assert.equal(report.medium.noGapAbove100, false);
   stampsNs[301] = stampsNs[300];
   assert.throws(() => displayReport(device, launch, trace));
+});
+
+function drawables() {
+  const minute = {
+    launchUnixMs: launch,
+    timeline: { displaySource: 'MTLDrawable', minutes: 20 },
+    process: { pid: 456 },
+    presentCalls: 30001,
+    gameSha256: 'same-bundle',
+    firstPresentMs: 700,
+    elapsedMs: 1200700,
+  };
+  const stampsUs = Array.from({ length: 30051 }, (_, i) => 2_000_000_000 + i * 40000);
+  const raw = {
+    launchUnixMs: launch,
+    gameSha256: minute.gameSha256,
+    pid: minute.process.pid,
+    source: 'MTLDrawable',
+    elapsedMs: 1202701,
+    stampsUs,
+    acquired: stampsUs.length,
+    presentCalls: stampsUs.length,
+    blurCount: 0,
+    peakTouches: 0,
+    idlePresents: 0,
+  };
+  return { minute, raw };
+}
+
+test('Metal counts distinct positive presentation times and preserves skipped-frame gaps', () => {
+  const { minute, raw } = drawables();
+  const { stampsUs } = raw;
+  stampsUs[23] = 0;
+  stampsUs[24] = stampsUs[22];
+  stampsUs[stampsUs.length - 1] = -1;
+  const r = metalReport(metal, minute, raw);
+  assert.equal(r.source, 'MTLDrawable');
+  assert.equal(r.count, 29998);
+  assert.deepEqual(r.snapshot, { acquired: 30051, pending: 1, skipped: 1, repeated: 1 });
+  assert.equal(r.max, 120);
+  assert.equal(r.minutes.length, 20);
+  assert.equal(r.minutes[0].above100, 1);
+  assert.equal(r.medium.noGapAbove100, false);
+});
+
+test('Metal never infers presentation from submissions, pending callbacks or another run', () => {
+  const { minute, raw } = drawables();
+  assert.throws(() => metalReport(device, minute, raw));
+  for (const change of [
+    (t) => t.launchUnixMs++,
+    (t) => t.pid++,
+    (t) => (t.gameSha256 += '2'),
+    (t) => (t.source = 'SurfaceFlinger'),
+    (t) => t.acquired--,
+    (t) => t.stampsUs.pop(),
+    (t) => t.blurCount++,
+    (t) => t.peakTouches++,
+    (t) => t.idlePresents++,
+    (t) => (t.elapsedMs -= 1000),
+    (t) => t.stampsUs.fill(0),
+    (t) => t.stampsUs.fill(-1),
+    (t) => (t.stampsUs[7] = -1),
+    (t) => (t.stampsUs[42] = -2),
+    (t) => (t.stampsUs[10] = 0.3),
+    (t) => (t.stampsUs[17] = t.stampsUs[12]),
+    (t) => t.stampsUs.fill(0, 29000),
+    (t) => (t.stampsUs[30002] = -1),
+    (t) => (t.stampsUs[t.acquired - 1] += 10_000_000),
+  ]) {
+    const other = structuredClone(raw);
+    change(other);
+    assert.throws(() => metalReport(metal, minute, other), String(change));
+  }
 });

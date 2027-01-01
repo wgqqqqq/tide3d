@@ -37,6 +37,11 @@ export function checkSession(device, session, digest, since, virtual) {
   assert.equal(t.debug, false);
   assert.equal(t.resized, false, 'Surface changed');
   if (platform === 'ios') assert.equal(session.process.simulator, virtual);
+  assert.equal(
+    t.displaySource,
+    platform === 'ios' && !virtual ? 'MTLDrawable' : undefined,
+    'Wrong display instrumentation',
+  );
   assert.match(t.adapter, platform === 'ios' ? /^Metal \/ .+/ : /^Vulkan \/ .+/);
   if (!virtual) assert.doesNotMatch(t.adapter, /simulator|emulator|gfxstream|swiftshader/i);
   assert.equal(session.blurCount, 0, 'Interrupted session');
@@ -119,6 +124,7 @@ export function analyze({ device, minutes, progress, digest, since, virtual, ext
       assert.equal(s[key], start[key], key);
     assert.equal(s.process.pid, start.process.pid, 'Different process');
     assert.equal(s.timeline.adapter, start.timeline.adapter);
+    assert.equal(s.timeline.displaySource, start.timeline.displaySource);
     assert.equal(s.timeline.minutes, i + 1);
     assert.equal(s.startUs, prior, 'Gap between windows');
     assert.equal(s.endUs, Math.round(s.elapsedMs * 1000));

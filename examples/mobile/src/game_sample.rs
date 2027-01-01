@@ -86,6 +86,37 @@ impl GameSample {
             .as_ref()
             .is_some_and(|sheet| sheet.minute < 20)
     }
+    #[cfg(target_os = "ios")]
+    pub fn capture_display(&self, view: &mut super::ios_display::Display) -> io::Result<()> {
+        let Some(sheet) = &self.timeline else {
+            return Ok(());
+        };
+        if cfg!(target_abi = "sim") || view.captured {
+            return Ok(());
+        }
+        // Let asynchronous callbacks for the end of minute 20 catch up.
+        // The early diagnostic is never accepted as a full recording.
+        let finish = sheet.minute == 20
+            && self.started.elapsed().as_micros() >= u128::from(sheet.start_us) + 2_000_000;
+        if !finish && self.frames != 151 {
+            return Ok(());
+        }
+        let (acquired, stamps) = view.read(self.frames as usize, finish);
+        let output = serde_json::json!({
+            "source":"MTLDrawable", "gameSha256": self.sha, "launchUnixMs": self.launch,
+            "pid":std::process::id(), "presentCalls": self.frames, "acquired":acquired,
+            "blurCount":self.interruptions, "peakTouches":self.peak, "idlePresents":self.idle_presents,
+            "elapsedMs":self.started.elapsed().as_secs_f64()*1000., "stampsUs": stamps,
+        });
+        let name = if finish {
+            "game-display"
+        } else {
+            "game-display-probe"
+        };
+        let tmp = self.directory.join("game-display.tmp");
+        fs::write(&tmp, output.to_string())?;
+        fs::rename(tmp, self.directory.join(format!("{name}.json")))
+    }
     pub fn blur(&mut self) {
         self.fingers.clear();
         self.interruptions += 1;
@@ -164,6 +195,10 @@ impl GameSample {
                 "debug":cfg!(debug_assertions),
                 "virtualBuild":cfg!(target_abi="sim") || (cfg!(target_os="android") && option_env!("TIDE_ANDROID_EMULATOR")==Some("1")),
             });
+            #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+            {
+                output["timeline"]["displaySource"] = "MTLDrawable".into();
+            }
             if boundary {
                 let mut interval = output.clone();
                 interval["startUs"] = sheet.start_us.into();

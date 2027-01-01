@@ -103,7 +103,11 @@ node tools/three/reference/beta4-harbor-stream.mjs --baseline c756df3
 
 [原生宿主](../examples/mobile/src/game_sample.rs)每次 `queue.present` 返回后读取单调时钟，以首帧为起点，连续记录 20 个至少 60 秒的窗口。每窗保留所有间隔和一次进程内存样本。iOS 另报 footprint、热状态和低电量模式。Android 采集器可读 `dumpsys battery`、`thermalservice`，缺计数器时留空。[分析工具](../tools/three/reference/harbor/soak-report.mjs)按实际间隔计算每秒提交次数、P50/P95/P99、超过 50 ms 的比例、超过 100 ms 的次数和最差分钟。**宿主提交间隔包含背压，不能用来判定显示帧率达标。** 电池读数也不能独立证明功耗。
 
-Android [单独采集显示时间](../tools/three/reference/harbor/display.mjs)。只匹配专包的唯一 NativeActivity 图层，轮询 `dumpsys SurfaceFlinger --latency`，按 `FrameTracker` 的第二列 `actualPresentTime` 去除零值、未完成值和重复时间。相邻快照的有效历史必须重合且一致，满 20 分钟才写入 `displayTiming`。缺图层、失去重叠、时间倒序或启动过晚均保留原始诊断，不以提交时间代填。该窗口从首个可读呈现时刻起算，和提交窗口分别分段，不能逐帧相减。iOS 的当前 wgpu 宿主未暴露逐帧 drawable 呈现时间，保留空值。
+Android [单独采集显示时间](../tools/three/reference/harbor/display.mjs)。只匹配专包的唯一 NativeActivity 图层，轮询 `dumpsys SurfaceFlinger --latency`，按 `FrameTracker` 的第二列 `actualPresentTime` 去除零值、未完成值和重复时间。相邻快照的有效历史必须重合且一致，满 20 分钟才写入 `displayTiming`。缺图层、失去重叠、时间倒序或启动过晚均保留原始诊断，不以提交时间代填。该窗口从首个可读呈现时刻起算，和提交窗口分别分段，不能逐帧相减。
+
+iPhoneOS 专包通过[测量视图](../examples/mobile/src/ios_display.rs)把 [CAMetalLayer 子类](../examples/mobile/ios/display.m)交给 wgpu 30.0.2 的 `SurfaceTargetUnsafe::CoreAnimationLayer`。wgpu-hal 的 `metal/surface.rs::from_layer` 持有该图层，照常取用 `nextDrawable`。每份 drawable 只附加一个 `addPresentedHandler`，不额外申请缓冲或等待 GPU。在回调中按申请序号写入 `presentedTime`，取整到微秒。零值表示跳过，重复时刻只计一次，未返回的槽位用 −1 标记。第 20 个提交窗口结束后继续运行至少 2 秒，允许尾段仍有待处理回调。前 20 个窗口有缺失、时间倒序、换进程、申请数与提交数不等或有效呈现跨度不足均不计成绩。只读出时间戳，不保存画面内容。
+
+Xcode 27.3 的 iPhoneSimulator SDK 在 `Metal/MTLDrawable.h` 中省略了以上两个接口，模拟器仅验证视图接入，呈现时间留空。用同一段图层实现另做 macOS 短测，150 次申请中有 149 个正值、1 个跳过、0 个待处理、0 个倒序。该探针只验证回调和排序，不能代表 iPhone 的呈现表现。正式交互包仍使用 wgpu 默认窗口，TS 游戏代码没有增加平台分支。
 
 每约 10 秒及每次胜利另写游戏进度。用启动时间对齐首帧和游戏记录，统计 20 个提交窗口内完整的胜局。游戏时钟从首条进度到末条进度另取至少 20 分钟，报告墙钟频率、相对 60 Hz 的步数差和相对宿主限幅时钟的步数差。[固定步](../packages/engine/scheduler.js)每次最多补 6 步。不能把提交次数当成模拟步数。校验拒绝包版本、设备类别、进程、尺寸、次数或时间不符，任何漏窗、后台中断、外部触摸、闲置、缺少胜局和错误收据都会使采集无效。
 
@@ -131,9 +135,9 @@ node tools/three/reference/beta4-harbor-mobile.mjs collect android --device "$AN
 node tools/three/reference/beta4-harbor-mobile.mjs check "$IOS_DIR" "$ANDROID_DIR"
 ```
 
-`--device` 采集只能读取匹配设备上的专包，不能触发安装。iOS 需开发签名、设备配对与可读取应用容器的开发环境。Android 需授权 ADB，APK 使用开发签名，内含 release Rust 库。每台设备启动前用 `node -p 'Date.now()'` 分别取得 `SINCE`，并在启动后尽快开始收集，以便同步记录 Android 外部样本。报告目录为 `target/beta-4/mobile/<平台>-<类别>/<启动毫秒>/`。保留 `game-minute-1.json` 到 `game-minute-20.json`、`progress.json`、`external.json` 和 `report.json`。Android 另存 `display.json` 或 `display-partial.json`。
+`--device` 采集只能读取匹配设备上的专包，不能触发安装。iOS 需开发签名、设备配对与可读取应用容器的开发环境。Android 需授权 ADB，APK 使用开发签名，内含 release Rust 库。每台设备启动前用 `node -p 'Date.now()'` 分别取得 `SINCE`，并在启动后尽快开始收集，以便同步记录 Android 外部样本。报告目录为 `target/beta-4/mobile/<平台>-<类别>/<启动毫秒>/`。保留 `game-minute-1.json` 到 `game-minute-20.json`、`progress.json`、`external.json` 和 `report.json`。两种物理设备及 Android 模拟器另存 `display.json` 或 `display-partial.json`。iOS 设备端的 `game-display-probe.json` 仅含启动诊断，采集器只接受本次启动生成的 `game-display.json`。
 
-[双端复核](../tools/three/reference/harbor/soak-check.mjs)使用本地入口重新计算包摘要，从原始文件重算提交、游戏时钟和可用的显示统计，核对报告及设备类别。成功退出表示采集记录一致。中档实际显示门槛单独报告，`mediumDisplay` 为空时没有完整的呈现记录。
+[双端复核](../tools/three/reference/harbor/soak-check.mjs)使用本地入口重新计算包摘要，从原始文件重算提交、游戏时钟和可用的显示统计，核对报告及设备类别。默认模式要求两台真机各有 20 分钟完整呈现数据。使用 `--simulator` 时只复核虚拟设备，允许没有呈现记录的宿主保留空值。命令退出成功只说明记录完整且相符。按[工程计划](engine-plan.zh-CN.md)单列 `mediumDisplay`，短边 720 的实际显示均值须至少 29.5 次/秒，P95 不超过 35 ms，超过 50 ms 的比例不超过 1%，无超过 100 ms 的停顿。任一项不达标则为 `false`，缺少完整的呈现记录则为空。该命令不验收高档画质、扬声器、外部试玩或功耗。
 
 ### 设备包核对
 

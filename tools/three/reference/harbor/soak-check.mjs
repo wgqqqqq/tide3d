@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { analyze } from './soak-report.mjs';
-import { displayReport } from './display.mjs';
+import { presentation, displayFailure } from './display.mjs';
 
 export async function checkRecording(platform, virtual, digest, read) {
   const { displayError, ...recorded } = await read('report');
@@ -21,14 +21,18 @@ export async function checkRecording(platform, virtual, digest, read) {
     progress: await read('progress'),
     external: await read('external'),
   });
-  if (platform === 'android') {
+  if (platform === 'android' || minutes[0].timeline.displaySource === 'MTLDrawable') {
+    const fromDisplay = (trace) => presentation(device, minutes.at(-1), trace);
     if (displayError === undefined) {
-      recomputed.displayTiming = displayReport(device, startUnixMs, await read('display'));
+      recomputed.displayTiming = fromDisplay(await read('display'));
     } else {
       const partial = await read('display-partial');
       assert.equal(partial.launchUnixMs, startUnixMs);
+      assert.equal(partial.source, platform === 'ios' ? 'MTLDrawable' : 'SurfaceFlinger');
+      assert.equal(typeof displayError, 'string');
       assert.throws(
-        () => displayReport(device, startUnixMs, partial),
+        () => fromDisplay(partial),
+        (error) => displayFailure(error) === displayError,
         'Expected an incomplete trace',
       );
     }
@@ -56,5 +60,11 @@ export async function checkPair(paths, virtual, digest) {
     });
   }
   console.table(rows);
+  if (!virtual) {
+    assert.ok(
+      rows.every((row) => row.displayPerSec !== null),
+      'Physical pair incomplete. Both phones need twenty minutes of presentation timestamps.',
+    );
+  }
   console.log('Verified', virtual ? 'virtual' : 'physical', 'host recordings for', digest);
 }

@@ -104,7 +104,9 @@ export function androidScreen(id, launchUnixMs) {
   }
   function complete() {
     const times = trace.stampsNs;
-    return times.length > 1 && BigInt(times.at(-1)) - BigInt(times[0]) >= BigInt(lengthUs) * 1000n;
+    return (
+      times.length > 1 && BigInt(times.at(-1)) - BigInt(times[0]) >= BigInt(lengthUs) * 1000n
+    );
   }
   return { trace, poll, complete };
 }
@@ -115,11 +117,96 @@ export function displayReport(device, launch, raw) {
   assert.equal(raw.source, 'SurfaceFlinger');
   assert.ok(!raw.error, raw.error);
   assert.equal(raw.layer, androidLayer(raw.layer));
-  assert.ok(raw.polls > 1 && raw.periods.length > 0, 'Missing SurfaceFlinger samples');
+  assert.ok(
+    Number.isSafeInteger(raw.polls) && raw.polls > 1 && raw.periods.length > 0,
+    'Missing SurfaceFlinger samples',
+  );
+  assert.equal(raw.periods[0].firstFrame, 0);
+  for (const [i, { firstFrame, periodNs }] of raw.periods.entries()) {
+    assert.ok(
+      Number.isSafeInteger(firstFrame) && firstFrame >= 0 && firstFrame <= raw.stampsNs.length,
+    );
+    assert.ok(Number.isSafeInteger(periodNs) && periodNs > 0);
+    if (i) assert.ok(firstFrame >= raw.periods[i - 1].firstFrame);
+  }
+  for (const n of raw.stampsNs) {
+    assert.ok(
+      typeof n === 'string' && /^[1-9]\d*$/.test(n) && BigInt(n) < BigInt(pending),
+      'Invalid SurfaceFlinger timestamp',
+    );
+  }
   // Subtract before converting to a Number, even after months of uptime.
   const times = raw.stampsNs.map((n) =>
     Number((BigInt(n) - BigInt(raw.stampsNs[0]) + 500n) / 1000n),
   );
+  return summarizeDisplay(raw.source, times);
+}
+
+export function presentation(device, finalMinute, trace) {
+  return device.platform === 'ios'
+    ? metalReport(device, finalMinute, trace)
+    : displayReport(device, finalMinute.launchUnixMs, trace);
+}
+
+export function displayFailure(error) {
+  return error.code === 'ERR_ASSERTION'
+    ? error.message.split('\n')[0]
+    : 'Display timestamps unavailable';
+}
+
+// Metal's presentedTime is in host seconds, recorded to the nearest us.
+// Preserve the acquisition sequence and all actual gaps. Only callbacks for
+// the end of the two-second tail may still be pending at the snapshot.
+export function metalReport(device, minute, raw) {
+  assert.equal(device.platform, 'ios');
+  assert.equal(device.kind, 'physical');
+  assert.equal(minute.timeline.minutes, 20);
+  assert.equal(minute.timeline.displaySource, 'MTLDrawable');
+  assert.equal(raw.source, 'MTLDrawable');
+  assert.equal(raw.launchUnixMs, minute.launchUnixMs, 'Unrelated display recording');
+  assert.ok(!raw.error, raw.error);
+  assert.equal(raw.gameSha256, minute.gameSha256);
+  assert.equal(raw.pid, minute.process.pid);
+  assert.equal(raw.blurCount, 0);
+  assert.equal(raw.peakTouches, 0);
+  assert.equal(raw.idlePresents, 0);
+  assert.ok(
+    raw.elapsedMs >= minute.elapsedMs + 2000 && raw.elapsedMs <= minute.elapsedMs + 15000,
+  );
+  assert.equal(raw.presentCalls, raw.acquired, 'Missing drawables');
+  assert.ok(raw.presentCalls > minute.presentCalls);
+  assert.equal(raw.stampsUs.length, raw.acquired);
+  const times = [];
+  let pending = 0,
+    skipped = 0,
+    repeated = 0;
+  for (const [i, time] of raw.stampsUs.entries()) {
+    assert.ok(Number.isSafeInteger(time) && time >= -1, 'Invalid Metal timestamp');
+    if (time === -1) {
+      assert.ok(i >= minute.presentCalls, 'Missing Metal callback');
+      pending++;
+      continue;
+    }
+    assert.equal(pending, 0, 'Unresolved callback inside Metal recording');
+    if (time === 0) skipped++;
+    else if (time === times.at(-1)) repeated++;
+    else {
+      assert.ok(!times.length || time > times.at(-1), 'Unordered Metal timestamps');
+      times.push(time);
+    }
+  }
+  assert.ok(times.length > 1, 'No usable Metal presentation timestamps');
+  assert.ok(
+    times.at(-1) - times[0] <= (raw.elapsedMs - minute.firstPresentMs + 100) * 1000,
+    'Metal recording longer than process lifetime',
+  );
+  return {
+    ...summarizeDisplay(raw.source, times),
+    snapshot: { acquired: raw.acquired, pending, skipped, repeated },
+  };
+}
+
+function summarizeDisplay(source, times) {
   assert.ok(times.length > 1 && times.at(-1) - times[0] >= lengthUs, 'Short display recording');
   let last = times[0],
     next = last + 60_000_000;
@@ -142,7 +229,7 @@ export function displayReport(device, launch, raw) {
   assert.equal(minutes.length, 20);
   const total = intervals(us);
   return {
-    source: raw.source,
+    source,
     ...total,
     worstMinute: minutes.reduce((a, b) => (a.callsPerSecond < b.callsPerSecond ? a : b)).minute,
     highestP95Minute: minutes.reduce((a, b) => (a.p95 > b.p95 ? a : b)).minute,

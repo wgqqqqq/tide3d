@@ -67,7 +67,7 @@ struct View {
 }
 
 impl View {
-    fn new(window: Arc<Window>) -> Result<Self> {
+    fn new(window: Arc<Window>, _session: &mut Session) -> Result<Self> {
         let instance = gpu::Instance::new(gpu::InstanceDescriptor {
             backends: BACKEND,
             // Some gfxstream emulator images return 0.0.0.0 for Vulkan driver
@@ -81,6 +81,9 @@ impl View {
             },
             ..gpu::InstanceDescriptor::new_without_display_handle()
         });
+        #[cfg(all(target_os = "ios", feature = "js", not(feature = "compare")))]
+        let surface = _session.surface(&instance, window)?;
+        #[cfg(not(all(target_os = "ios", feature = "js", not(feature = "compare"))))]
         let surface = instance.create_surface(window)?;
         let adapter = pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
             compatible_surface: Some(&surface),
@@ -309,7 +312,7 @@ impl App {
             return Ok(());
         }
         if self.view.is_none() {
-            self.view = Some(View::new(window.clone())?);
+            self.view = Some(View::new(window.clone(), &mut self.session)?);
         }
         let view = self.view.as_mut().expect("active view");
         self.session.resize(size.width, size.height);

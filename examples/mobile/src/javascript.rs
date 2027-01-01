@@ -42,6 +42,9 @@ fn panel_mask(text: &str, size: u32, limit: u32, height: u32, pixels: &mut [u8])
 #[path = "game_sample.rs"]
 mod game_sample;
 use game_sample::GameSample;
+#[cfg(target_os = "ios")]
+#[path = "ios_display.rs"]
+mod ios_display;
 
 pub type Renderer = Option<NativeScene>;
 type Load = Box<dyn Fn(&str) -> Result<String, String>>;
@@ -57,6 +60,8 @@ pub struct Session {
     game: bool,
     sample: Option<GameSample>,
     timeline: bool,
+    #[cfg(target_os = "ios")]
+    display: Option<ios_display::Display>,
     screen: Option<Box<dyn Fn(bool)>>,
     touches: Vec<(u64, Phase, f64, f64)>,
     blurred: bool,
@@ -206,6 +211,8 @@ impl Session {
             game,
             sample,
             timeline: game && manifest["timeline"] == true,
+            #[cfg(target_os = "ios")]
+            display: None,
             screen: None,
             touches: Vec::new(),
             blurred: false,
@@ -254,6 +261,20 @@ impl Session {
 
     pub fn renderer(_: &gpu::Device) -> Renderer {
         None
+    }
+
+    #[cfg(target_os = "ios")]
+    pub fn surface(
+        &mut self,
+        instance: &gpu::Instance,
+        window: Arc<winit::window::Window>,
+    ) -> Result<gpu::Surface<'static>, Box<dyn std::error::Error>> {
+        if !self.timeline || self.sample.is_none() {
+            return Ok(instance.create_surface(window)?);
+        }
+        let (display, surface) = ios_display::Display::attach(instance, &window)?;
+        self.display = Some(display);
+        Ok(surface)
     }
 
     pub fn draw(&mut self, renderer: &mut Renderer, frame: Frame<'_>) -> AppResult {
@@ -318,6 +339,13 @@ impl Session {
             eprintln!("Tide3D game sample disabled: {error}");
             self.sample = None;
         }
+        #[cfg(target_os = "ios")]
+        if let (Some(sample), Some(display)) = (&self.sample, &mut self.display)
+            && let Err(error) = sample.capture_display(display)
+        {
+            eprintln!("Tide3D display recording disabled: {error}");
+            self.sample = None;
+        }
         if self.screen.is_some()
             && !self.sample.as_ref().is_some_and(GameSample::measuring)
             && let Some(keep) = self.screen.take()
@@ -332,6 +360,10 @@ impl Session {
     }
     pub fn suspend(&mut self) {
         self.focus(false);
+        #[cfg(target_os = "ios")]
+        {
+            self.display = None;
+        }
     }
     pub fn resume(&mut self) {
         self.reset();

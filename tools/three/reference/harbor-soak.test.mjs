@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyze, checkProgress, checkSession, intervals } from './harbor/soak-report.mjs';
 import { checkRecording } from './harbor/soak-check.mjs';
+import { metalReport } from './harbor/display.mjs';
 
 const since = 1798831400000;
 const digest = 'local-soak-bundle';
@@ -136,7 +137,10 @@ test('virtual, debug, interrupted, idle, stale and mixed sessions cannot count a
   s.process.simulator = false;
   assert.throws(() => validate(s, ios, false));
   s.timeline.adapter = 'Metal / Apple GPU';
+  assert.throws(() => validate(s, ios, false), /display instrumentation/);
+  s.timeline.displaySource = 'MTLDrawable';
   validate(s, ios, false);
+  delete s.timeline.displaySource;
   s.timeline.adapter = 'Vulkan / gfxstream emulator';
   assert.throws(() => validate(s, android, false));
   s.timeline.adapter = 'Vulkan / Mobile GPU';
@@ -152,6 +156,56 @@ test('virtual, debug, interrupted, idle, stale and mixed sessions cannot count a
     { timeline: { ...s.timeline, debug: true } },
   ])
     assert.throws(() => validate({ ...s, ...patch }, android, false));
+});
+
+test('offline iOS checks tie the drawable sequence to the same process as all 20 windows', async () => {
+  const data = capture();
+  data.device = { platform: 'ios', kind: 'physical' };
+  data.virtual = false;
+  for (const row of data.minutes) {
+    row.process.simulator = false;
+    row.timeline.virtualBuild = false;
+    row.timeline.adapter = 'Metal / Apple GPU';
+    row.timeline.displaySource = 'MTLDrawable';
+  }
+  const last = data.minutes.at(-1);
+  const stampsUs = Array.from(
+    { length: 36061 },
+    (_, i) => 4500000000 + Math.round((i * 1000000) / 30),
+  );
+  const display = {
+    source: 'MTLDrawable',
+    launchUnixMs: last.launchUnixMs,
+    gameSha256: digest,
+    pid: last.process.pid,
+    presentCalls: stampsUs.length,
+    acquired: stampsUs.length,
+    elapsedMs: last.elapsedMs + 2000,
+    peakTouches: 0,
+    blurCount: 0,
+    idlePresents: 0,
+    stampsUs,
+  };
+  const report = analyze(data);
+  report.displayTiming = metalReport(data.device, last, display);
+  const files = { report, progress: data.progress, external: [], display };
+  data.minutes.forEach((m, i) => (files['game-minute-' + (i + 1)] = m));
+  const check = () =>
+    checkRecording('ios', false, digest, async (name) => structuredClone(files[name]));
+  const good = await check();
+  assert.equal(good.displayTiming.callsPerSecond, 30);
+  assert.equal(good.displayTiming.count, 36000);
+  display.pid++;
+  await assert.rejects(check());
+  display.pid--;
+  report.displayTiming = null;
+  await assert.rejects(check(), /differs from raw/);
+  report.displayError = 'No snapshot for this launch';
+  files['display-partial'] = display;
+  await assert.rejects(check(), /incomplete trace/);
+  display.stampsUs.fill(0);
+  report.displayError = 'No usable Metal presentation timestamps';
+  assert.equal((await check()).displayTiming, null);
 });
 
 test('twenty windows start at first present and exclude later game steps and rounds', () => {
