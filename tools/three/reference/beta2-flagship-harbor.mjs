@@ -431,12 +431,14 @@ for (const host of ['macos', 'web']) {
   assert.equal(direct.stock, 1);
 
   // No inputs at all until the third missed attack. Orders continue off screen.
+  // Give the new west GLB ten rendered frames after restart. With just two,
+  // the final image could precede its asynchronous mount on either host.
   const idle = await play(
     'idle',
     [...terminalInput(2701), ...tap('restart', 2850)],
     2900,
     [898, 899, 900, 1799, 2698, 2699, 2800, 2900],
-    { stride: 20, shots: [880, 2700] },
+    { stride: 5, shots: [880, 2700] },
   );
   const [lastChance, missed, next, second, danger, lost, frozen, fresh] = idle.checkpoints;
   assert.deepEqual(
@@ -460,6 +462,7 @@ for (const host of ['macos', 'web']) {
   assert.ok(fresh.tick > 0 && fresh.tick <= 50);
   assert.equal(fresh.stock, 0);
   assert.equal(fresh.arrival, null);
+  if (!logic) assert.deepEqual(fresh.landmarks.resident, ['west-pier-refinery']);
 
   // Isolate the position check: the same oil is already available for all
   // three attempts. Track a west bank truck while walking east. On victory
@@ -616,7 +619,6 @@ for (const [host, r] of Object.entries(report.hosts)) {
     r.freight,
     'oil',
     r.arrivalTick,
-    'visible min',
-    r.visibility?.min,
+    ...(r.visibility ? ['visible min', r.visibility.min] : []),
   );
 }

@@ -220,7 +220,8 @@ for (const host of ['macos', 'web']) {
       row.timings.push(entry);
       console.log(host, name, entry);
     }
-    for (const r of row.timings) {
+    assert.ok(row.timings[0].triangles > 0 && row.timings[0].draws > 0);
+    for (const r of row.timings.slice(1)) {
       if (r.name === 'normal') assert.equal(r.triangles, row.timings[0].triangles);
       else assert.ok(r.triangles > row.timings[0].triangles);
     }
