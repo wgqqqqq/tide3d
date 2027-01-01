@@ -27,7 +27,7 @@ for (const entry of staged.manifest.entries) {
   assert.ok(!bundleText.includes(entry.path), `Unexpected inline of ${entry.path}`);
 }
 
-function countUnoccludedIds(pngBuf, minPixels = 4) {
+function idPixels(pngBuf) {
   const { width, height, bpp, pixels } = decodePngRgb(pngBuf);
   const counts = new Map();
   for (let i = 0; i < pixels.length; i += bpp) {
@@ -37,6 +37,11 @@ function countUnoccludedIds(pngBuf, minPixels = 4) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
+  return { width, height, counts };
+}
+
+function countUnoccludedIds(pngBuf, minPixels = 4) {
+  const { width, height, counts } = idPixels(pngBuf);
   let vehiclesVisible = 0;
   let walkersVisible = 0;
   for (const [id, px] of counts) {
@@ -150,6 +155,112 @@ function compareResumed(reference, resumed) {
     'rerouted',
   ])
     assert.deepEqual(resumed[key], reference[key], 'restored ' + key);
+}
+
+// Check the edge against the game's row-major 5x5 grid independently of
+// the preview. A route can change without getting longer.
+function routeEdges(nodes) {
+  return nodes.slice(1).map((b, i) => {
+    const a = nodes[i];
+    const start = Math.min(a, b);
+    if (Math.abs(b - a) === 5) return 20 + start;
+    assert.equal(Math.abs(b - a), 1);
+    assert.equal(Math.floor(a / 5), Math.floor(b / 5));
+    return Math.floor(start / 5) * 4 + (start % 5);
+  });
+}
+
+async function checkPatrol(play, fleet) {
+  // Walk both axes of the central crossing. Never pass a vehicle ID to
+  // the game. Each scan uses the actual camera, proxy and current poses.
+  const scans = Array.from({ length: 50 }, (_, i) => 120 + i * 12);
+  const { checkpoints, samples } = await play(
+    'patrol',
+    [
+      ...tap('right', 2, 94),
+      ...tap('left', 140, 167),
+      ...tap('right', 180, 234),
+      ...tap('left', 260, 287),
+      ...tap('up', 307, 334),
+      ...tap('down', 367, 421),
+      ...tap('up', 441, 468),
+      ...scans.flatMap((t) => [
+        ...tap('pick', t),
+        ...tap('divert', t + 1),
+        ...tap('divert', t + 5),
+      ]),
+    ],
+    720,
+    scans.flatMap((t) => [t, t + 1, t + 5]),
+    { stride: 6, bundle: logic ? baseBundle : idBundle, shots: scans },
+  );
+  const selected = new Set();
+  const diverted = new Set();
+  const longer = new Set();
+  const lastLeg = new Set();
+  const distances = [];
+  const pixels = [];
+  for (const [i, tick] of scans.entries()) {
+    const [a, b, c] = checkpoints.slice(3 * i, 3 * i + 3);
+    const { key } = a.manifest;
+    const pose = a.selectedPose;
+    const { routeNodes, nextClosure, etaSec } = a.liveRoute;
+    assert.equal(a.tick, tick);
+    assert.equal(a.state.pickCount, i + 1);
+    assert.deepEqual(a.manifest, fleet[pose.id].manifest);
+    assert.deepEqual(b.manifest, a.manifest);
+    assert.deepEqual(c.manifest, a.manifest);
+    assert.deepEqual(a.closed, []);
+    assert.deepEqual(c.closed, []);
+    assert.deepEqual(c.liveRoute.routeNodes, routeNodes);
+    const distance = Math.hypot(a.state.x / 10 - pose.x, a.state.z / 10 - pose.z);
+    assert.ok(distance <= 20, 'Scan outside 20 m at ' + tick);
+    distances.push(distance);
+    selected.add(key);
+    if (!logic) {
+      const count = idPixels(samples[i]).counts.get(pose.id + 1) ?? 0;
+      assert.ok(count >= 4, 'Occluded scan of ' + key + ' at ' + tick);
+      pixels.push(count);
+    }
+    assert.ok(etaSec > 0 && !a.liveRoute.blocked);
+    if (pose.to === pose.goal) {
+      // No future edge on this leg. The occupied lane must stay open.
+      assert.equal(nextClosure, null);
+      assert.deepEqual(b.closed, []);
+      lastLeg.add(key);
+      continue;
+    }
+    const edges = routeEdges(routeNodes);
+    assert.equal(nextClosure, edges.find((edge) => bridges.includes(edge)) ?? edges[0]);
+    assert.deepEqual(b.closed, [nextClosure]);
+    assert.ok(!b.liveRoute.blocked && b.liveRoute.etaSec > 0);
+    assert.equal(b.liveRoute.routeNodes[0], pose.to);
+    assert.equal(b.liveRoute.routeNodes.at(-1), pose.goal);
+    assert.ok(!routeEdges(b.liveRoute.routeNodes).includes(nextClosure));
+    assert.notDeepEqual(b.liveRoute.routeNodes, routeNodes);
+    if (a.manifest.isOilTanker || a.orderStatus.arrivedTick !== null) continue;
+    assert.equal(pose.goal, a.manifest.destinationNode);
+    diverted.add(key);
+    if (b.liveRoute.routeNodes.length > routeNodes.length) {
+      assert.ok(b.liveRoute.etaSec > etaSec);
+      longer.add(key);
+    } else {
+      assert.equal(b.liveRoute.routeNodes.length, routeNodes.length);
+      assert.ok(b.liveRoute.etaSec <= etaSec);
+    }
+  }
+  assert.ok(diverted.size >= 20, 'Need 20 distinct undelivered trucks');
+  assert.ok(longer.size > 0 && longer.size < diverted.size);
+  assert.ok(lastLeg.size > 0);
+  return {
+    scans: scans.length,
+    distinct: selected.size,
+    diverted: [...diverted].sort(),
+    longer: [...longer].sort(),
+    lastLeg: lastLeg.size,
+    maxDistance: Math.max(...distances),
+    minSelectedPixels: logic ? null : Math.min(...pixels),
+  };
 }
 
 for (const host of ['macos', 'web']) {
@@ -530,6 +641,7 @@ for (const host of ['macos', 'web']) {
       restart: fresh.result,
     },
     orders: init.fleet.length,
+    patrol: await checkPatrol(play, init.fleet),
     rerouted: end.rerouted,
     arrivalTick: end.arrival,
     stock: end.stock,
@@ -569,7 +681,7 @@ for (const host of ['macos', 'web']) {
     assert.deepEqual(c.visibleGates, [9]);
     const pixels = countUnoccludedIds(png, 4);
     assert.deepEqual([pixels.width, pixels.height], [640, 400]);
-    assert.ok(pixels.vehiclesVisible > 0 && pixels.walkersVisible > 0);
+    assert.ok(pixels.vehiclesVisible >= 20 && pixels.walkersVisible > 0);
     assert.ok(
       pixels.totalVisibleMinPx >= 200,
       host + ' ID tick ' + c.tick + ': ' + JSON.stringify(pixels),
@@ -604,6 +716,7 @@ for (const key of [
   'rerouted',
   'stock',
   'pickedVehicle',
+  'patrol',
   'defense',
   'blockedGates',
 ])
@@ -619,6 +732,8 @@ for (const [host, r] of Object.entries(report.hosts)) {
     r.freight,
     'oil',
     r.arrivalTick,
+    'nearby trucks diverted',
+    r.patrol.diverted.length,
     ...(r.visibility ? ['visible min', r.visibility.min] : []),
   );
 }
