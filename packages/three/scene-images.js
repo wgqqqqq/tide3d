@@ -14,6 +14,21 @@ import { factorSlot, planPhysicalFactors, validateSurfaceMap } from './physical-
 import { byte, extendedSurface, fragmentAO } from './scene-materials.js';
 import { fail, noPixels, unchanged } from './scene-resources.js';
 
+function compressedUpload(map, backend) {
+  const info = map?.userData?.tideCompressed;
+  if (!info?.blocks || !backend?.compressed_formats) return null;
+  const caps = backend.compressed_formats();
+  const code = info.codec === 'bc7' ? 1 : info.codec === 'astc-4x4' ? 2 : 0;
+  if (!code || !(caps & (1 << (code - 1)))) return null;
+  return {
+    code,
+    blocks: info.blocks,
+    width: info.width ?? map.image?.width ?? 0,
+    height: info.height ?? map.image?.height ?? 0,
+    srgb: info.srgb ?? map.colorSpace === SRGBColorSpace,
+  };
+}
+
 export function pixels(map) {
   const image = map?.image;
   if (!image) return [0, 0, noPixels];
@@ -99,6 +114,25 @@ export class Images {
   upload(backend, batch, data, indices, map, counters) {
     let record, decoded, surface, image;
     const flags = sceneMipFlags(map, backend, batch);
+    const comp = compressedUpload(map, backend);
+    if (comp && backend.compressed_base) {
+      backend.upload(batch.id, data, indices, 0, 0, noPixels, 0);
+      uploaded(batch, null);
+      backend.compressed_base(
+        batch.id,
+        comp.width,
+        comp.height,
+        comp.code,
+        comp.srgb,
+        flags,
+        comp.blocks,
+      );
+      counters.geometryBytes += data.byteLength + indices.byteLength;
+      counters.transferCalls++;
+      counters.textureBytes += comp.blocks.byteLength;
+      counters.textureUploads++;
+      return;
+    }
     if (flags && (flags & 128 || !backend.pbr_mips)) {
       const levels = flags & 128 ? packMips(map) : pixels(map)[2];
       backend.upload(batch.id, data, indices, 0, 0, noPixels, 0);
@@ -371,16 +405,29 @@ export class SurfaceImages {
         const cache = generate ? (srgb ? this.#srgbMips : this.#linearMips) : this.#records;
         let record = cache.get(source);
         if (!record?.refs || record.version !== source.version || record.image !== map.image) {
-          const [width, height, bytes] = pixels(map);
+          const comp = compressedUpload(map, backend);
           record = { id: ++this.#next, refs: 0, version: source.version, image: map.image };
-          if (generate) {
-            if (!backend.pbr_mips) fail('emissiveMap generated mipmaps require pbr_mips');
-            backend.pbr_mips(record.id, width, height, bytes, srgb);
-          } else backend.pbr_image(record.id, width, height, bytes);
+          if (comp && backend.compressed_pbr_image) {
+            backend.compressed_pbr_image(
+              record.id,
+              comp.width,
+              comp.height,
+              comp.code,
+              comp.srgb,
+              comp.blocks,
+            );
+            counters.textureBytes += comp.blocks.byteLength;
+          } else {
+            const [width, height, bytes] = pixels(map);
+            if (generate) {
+              if (!backend.pbr_mips) fail('emissiveMap generated mipmaps require pbr_mips');
+              backend.pbr_mips(record.id, width, height, bytes, srgb);
+            } else backend.pbr_image(record.id, width, height, bytes);
+            counters.textureBytes += bytes.byteLength;
+          }
           cache.set(source, record);
           counters.transferCalls++;
           counters.textureUploads++;
-          counters.textureBytes += bytes.byteLength;
         } else counters.textureReuses++;
         if (record !== batch.surfaceRecords?.[i]) record.refs++;
         records.push(record);

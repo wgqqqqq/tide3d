@@ -90,6 +90,8 @@ pub struct Bridge {
     batch_images: HashMap<u32, u32>,
     // Linear images never alias sRGB views. A shared ORM texture needs one upload.
     surfaces: HashMap<u32, wgpu::TextureView>,
+    compressed_base_bytes: HashMap<u32, usize>,
+    compressed_surface_bytes: HashMap<u32, usize>,
 }
 
 fn srgb(v: f32) -> u8 {
@@ -120,6 +122,8 @@ impl Bridge {
             last_textures: Default::default(),
             batch_images: HashMap::new(),
             surfaces: HashMap::new(),
+            compressed_base_bytes: HashMap::new(),
+            compressed_surface_bytes: HashMap::new(),
         }
     }
 
@@ -303,9 +307,89 @@ impl Bridge {
             mips::uploaded(&self.device, &self.queue, width, height, flags, bytes)?;
         self.renderer
             .bind_sampled_base(&self.device, id, &view, &sampler)?;
+        self.compressed_base_bytes.remove(&id);
         #[cfg(feature = "frame-tape")]
         crate::tape::batch(|| BatchOp::MipBase(id, width, height, flags, bytes.to_vec()));
         Ok(())
+    }
+
+    /// Bitmask of hardware block-compressed formats supported by this GPU device:
+    /// bit 0 (1) = BC7, bit 1 (2) = ASTC 4x4.
+    pub fn compressed_formats(&self) -> u32 {
+        let f = self.device.features();
+        u32::from(f.contains(wgpu::Features::TEXTURE_COMPRESSION_BC))
+            | (u32::from(f.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC)) << 1)
+    }
+
+    /// Upload a 4:1 block-compressed base color texture (BC7 or ASTC 4x4) directly to VRAM.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compressed_base(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        format_code: u32,
+        srgb: bool,
+        flags: u32,
+        blocks: &[u8],
+    ) -> Result<(), String> {
+        let (view, sampler, vram_bytes) = mips::uploaded_compressed(
+            &self.device,
+            &self.queue,
+            width,
+            height,
+            format_code,
+            srgb,
+            flags,
+            blocks,
+        )?;
+        self.renderer
+            .bind_sampled_base(&self.device, id, &view, &sampler)?;
+        self.compressed_base_bytes.insert(id, vram_bytes);
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("compressed_base");
+        Ok(())
+    }
+
+    /// Upload a 4:1 block-compressed PBR surface texture (ORM / normal / emissive) directly to VRAM.
+    pub fn compressed_pbr_image(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        format_code: u32,
+        srgb: bool,
+        blocks: &[u8],
+    ) -> Result<(), String> {
+        if id == 0 {
+            return Err("Reserved surface image handle".into());
+        }
+        if self.surfaces.contains_key(&id) {
+            return Err("Expected a fresh compressed surface image handle".into());
+        }
+        let (view, _sampler, vram_bytes) = mips::uploaded_compressed(
+            &self.device,
+            &self.queue,
+            width,
+            height,
+            format_code,
+            srgb,
+            0,
+            blocks,
+        )?;
+        self.surfaces.insert(id, view);
+        self.compressed_surface_bytes.insert(id, vram_bytes);
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("compressed_pbr_image");
+        Ok(())
+    }
+
+    /// Returns `[active_compressed_textures, active_compressed_vram_bytes]`.
+    pub fn compressed_residency(&self) -> [f64; 2] {
+        let count = self.compressed_base_bytes.len() + self.compressed_surface_bytes.len();
+        let bytes: usize = self.compressed_base_bytes.values().sum::<usize>()
+            + self.compressed_surface_bytes.values().sum::<usize>();
+        [count as f64, bytes as f64]
     }
 
     pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
@@ -559,6 +643,7 @@ impl Bridge {
         }
         if width == 0 && height == 0 && pixels.is_empty() {
             self.surfaces.remove(&id);
+            self.compressed_surface_bytes.remove(&id);
             #[cfg(feature = "frame-tape")]
             recording::unsupported("pbr_texture");
             return Ok(());
@@ -774,6 +859,8 @@ impl Bridge {
         self.last_textures = Default::default();
         self.batch_images = HashMap::new();
         self.surfaces = HashMap::new();
+        self.compressed_base_bytes.clear();
+        self.compressed_surface_bytes.clear();
     }
 
     /// Fixed-width diagnostic packet shared by Web and QuickJS. The final
@@ -797,6 +884,7 @@ impl Bridge {
         crate::tape::batch(|| BatchOp::Remove(id));
         self.streams.remove(id);
         self.renderer.remove(id);
+        self.compressed_base_bytes.remove(&id);
         self.unlink_image(id);
     }
 
@@ -1242,4 +1330,55 @@ fn gpu_bridge_retires_exact_revisions_and_pass_resources() {
     }
     #[cfg(feature = "live-targets")]
     targets::check_retirement(&device, &queue);
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn gpu_bridge_uploads_bc7_and_astc_compressed_textures_at_4x_vram() {
+    let Ok(adapter) =
+        pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default()))
+    else {
+        return;
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: tide3d::driven::optional_features(&adapter),
+        ..Default::default()
+    }))
+    .unwrap();
+    let mut bridge = Bridge::new(&device, &queue);
+    let caps = bridge.compressed_formats();
+    let verts = [
+        0., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0., 1., 1., 0., 0., 1., 0., 0., 0., 1., 0.,
+        1.,
+    ];
+    bridge
+        .upload(1, &verts, vec![0, 1, 2], 0, 0, Vec::new(), 0)
+        .unwrap();
+
+    // 256x256 RGBA8 = 262,144 B -> BC7 = 65,536 B (exact 4:1 VRAM compression).
+    let rgba256 = [120u8, 165, 210, 255].repeat(256 * 256);
+    let bc7 = tide3d::forge_ktx2::encode_bc7_mode6(&rgba256, 256, 256).unwrap();
+    assert_eq!(bc7.len(), 65_536);
+    bridge
+        .compressed_base(1, 256, 256, mips::COMPRESSED_BC7, true, 0, &bc7)
+        .unwrap();
+    bridge
+        .compressed_pbr_image(10, 256, 256, mips::COMPRESSED_BC7, false, &bc7)
+        .unwrap();
+    if (caps & 1) != 0 {
+        assert_eq!(bridge.compressed_residency(), [2.0, 131_072.0]);
+    }
+    if (caps & 2) != 0 {
+        let rgba64 = [90u8, 140, 180, 255].repeat(64 * 64);
+        let astc = tide3d::forge_ktx2::encode_astc_4x4(&rgba64, 64, 64).unwrap();
+        assert_eq!(astc.len(), 4_096);
+        bridge
+            .compressed_pbr_image(11, 64, 64, mips::COMPRESSED_ASTC_4X4, true, &astc)
+            .unwrap();
+        assert_eq!(bridge.compressed_residency(), [3.0, 135_168.0]);
+        bridge.pbr_image(11, 0, 0, &[]).unwrap();
+    }
+    bridge.remove(1);
+    bridge.pbr_image(10, 0, 0, &[]).unwrap();
+    assert_eq!(bridge.compressed_residency(), [0.0, 0.0]);
 }

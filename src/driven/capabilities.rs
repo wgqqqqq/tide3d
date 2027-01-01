@@ -4,10 +4,12 @@ use super::gpu;
 use gpu::{Backend, DownlevelFlags as Flags, Features};
 
 /// Add these optional features to the host's DeviceDescriptor to enable
-/// GPU visibility on iOS Metal. Tide3D's mobile host does this automatically.
-/// A default iOS device descriptor keeps the direct path.
+/// GPU visibility on iOS Metal and hardware BC7/ASTC compressed textures.
+/// Tide3D's native and Web hosts call this automatically.
 pub fn optional_features(adapter: &gpu::Adapter) -> Features {
-    if cfg!(target_os = "ios") && adapter.get_info().backend == Backend::Metal {
+    let compression = adapter.features()
+        & (Features::TEXTURE_COMPRESSION_BC | Features::TEXTURE_COMPRESSION_ASTC);
+    let platform = if cfg!(target_os = "ios") && adapter.get_info().backend == Backend::Metal {
         ios_features(
             adapter.get_downlevel_capabilities().flags,
             adapter.features(),
@@ -15,7 +17,8 @@ pub fn optional_features(adapter: &gpu::Adapter) -> Features {
         )
     } else {
         Features::empty()
-    }
+    };
+    platform | compression
 }
 
 fn ios_features(flags: Flags, available: Features, simulator: bool) -> Features {

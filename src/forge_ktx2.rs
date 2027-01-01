@@ -372,6 +372,101 @@ pub fn decode_ktx2_bc7(bytes: &[u8]) -> Result<DecodedKtx2, &'static str> {
     })
 }
 
+/// Encode an RGBA8 texture into Khronos ASTC 4x4 LDR blocks (16 bytes per 4x4 block,
+/// exact 4:1 compression) for mobile iOS/Android and Apple Silicon GPUs.
+/// Uses exact lossless Void-Extent for solid 4x4 blocks and 1-partition CEM 12
+/// (LDR RGBA Direct) with 4x4 2-bit weight grid for textured blocks.
+pub fn encode_astc_4x4(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static str> {
+    if width == 0 || height == 0 || !width.is_multiple_of(4) || !height.is_multiple_of(4) {
+        return Err("ASTC 4x4 requires non-zero dimensions divisible by 4");
+    }
+    let expected = (width as usize) * (height as usize) * 4;
+    if rgba.len() != expected {
+        return Err("RGBA buffer length does not match width * height * 4");
+    }
+    let bx = (width / 4) as usize;
+    let by = (height / 4) as usize;
+    let stride = width as usize;
+    let mut out = Vec::with_capacity(bx * by * 16);
+    for ty in 0..by {
+        for tx in 0..bx {
+            let mut block = [[0u8; 4]; 16];
+            for py in 0..4 {
+                let sy = ty * 4 + py;
+                for px in 0..4 {
+                    let sx = tx * 4 + px;
+                    let o = (sy * stride + sx) * 4;
+                    block[py * 4 + px] = [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]];
+                }
+            }
+            out.extend_from_slice(&encode_astc_block_4x4(&block));
+        }
+    }
+    Ok(out)
+}
+
+fn encode_astc_block_4x4(pixels: &[[u8; 4]; 16]) -> [u8; 16] {
+    let first = pixels[0];
+    if pixels.iter().all(|&p| p == first) {
+        // Exact Void-Extent LDR block (Khronos ASTC §23.23):
+        // bits[0..8]=0b11111100, bit[9]=0(LDR), bits[10..11]=0b11, bits[12..63]=all 1s
+        let mut lo: u64 = 0xFFFF_FFFF_FFFF_FDFCu64;
+        let _ = &mut lo;
+        let mut bytes = [0u8; 16];
+        bytes[0..8].copy_from_slice(&lo.to_le_bytes());
+        for (c, &v) in first.iter().enumerate() {
+            let v16 = (u16::from(v) << 8) | u16::from(v);
+            bytes[8 + c * 2..10 + c * 2].copy_from_slice(&v16.to_le_bytes());
+        }
+        return bytes;
+    }
+
+    // Min/max bounding box endpoints in RGBA (CEM 12 = LDR RGBA Direct, 8-bit per endpoint).
+    let mut e0 = [255u8; 4];
+    let mut e1 = [0u8; 4];
+    for p in pixels {
+        for c in 0..4 {
+            e0[c] = e0[c].min(p[c]);
+            e1[c] = e1[c].max(p[c]);
+        }
+    }
+    let dir = [
+        e1[0] as f32 - e0[0] as f32,
+        e1[1] as f32 - e0[1] as f32,
+        e1[2] as f32 - e0[2] as f32,
+        e1[3] as f32 - e0[3] as f32,
+    ];
+    let denom = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] + dir[3] * dir[3]).max(1e-6);
+
+    // Block mode: W=4 (B=0), H=4 (A=2), R=4 (0..3 -> 2-bit weights), H=0, D=0 => 0x042 (11 bits)
+    // Partition count (2 bits) = 0 (1 partition), CEM (4 bits) = 12 (LDR RGBA Direct).
+    let mut bits = 0u128;
+    bits |= 0x042u128; // bits 0..10
+    bits |= 12u128 << 13; // bits 13..16 (bits 11..12 = 0 for 1 partition)
+    // 8 endpoint bytes (r0, r1, g0, g1, b0, b1, a0, a1) at bits 17..80
+    let ep_bytes = [e0[0], e1[0], e0[1], e1[1], e0[2], e1[2], e0[3], e1[3]];
+    for (i, &b) in ep_bytes.iter().enumerate() {
+        bits |= (b as u128) << (17 + i * 8);
+    }
+    // 16 x 2-bit weights packed in reverse bit order from bit 127 down to bit 96.
+    let mut weight_stream: u32 = 0;
+    for (i, p) in pixels.iter().enumerate() {
+        let dot = (p[0] as f32 - e0[0] as f32) * dir[0]
+            + (p[1] as f32 - e0[1] as f32) * dir[1]
+            + (p[2] as f32 - e0[2] as f32) * dir[2]
+            + (p[3] as f32 - e0[3] as f32) * dir[3];
+        let t = (dot / denom).clamp(0.0, 1.0);
+        let q = (t * 3.0).round() as u32;
+        weight_stream |= (q & 3) << (i * 2);
+    }
+    for bit_idx in 0..32 {
+        if ((weight_stream >> bit_idx) & 1) != 0 {
+            bits |= 1u128 << (127 - bit_idx);
+        }
+    }
+    bits.to_le_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

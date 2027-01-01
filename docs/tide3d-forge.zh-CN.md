@@ -60,7 +60,7 @@
 
 ## 4. 显式缺口与后续边界
 
-1. **GPU 侧直传压缩纹理（VRAM 4:1）**：当前 `TFORGE2` BC7 与 `.ktx2` 已实现磁盘与网络侧 **4:1 压缩**，加载时通过纯 Rust `decompress_material_packet_bc7` 解码为 RGBA8 `DataTexture` 以兼容现有 `packages/three/scene-images.js` 上传路径；后续若需将 4:1 收益延伸至 GPU 显存，需要在渲染器图像上传管线补齐 `wgpu::TextureFormat::Bc7RgbaUnorm`（以及移动端的 ASTC 编码与特性探测）直传支持。
+1. **GPU 侧直传压缩纹理（VRAM 4:1）**：**已打通**。`src/driven/capabilities.rs` 与 `src/platform/browser.rs` 自动协商 `TEXTURE_COMPRESSION_BC | TEXTURE_COMPRESSION_ASTC`；`packages/three/src/{mips.rs,lib.rs,web.rs}`、`packages/native-js/src/lib.rs`、`packages/three/scene-images.js` 与 `Forge TFORGE2` 已实现 BC7 / ASTC 4×4 压缩块直传 GPU 显存（Apple M4 Metal 实测 256×256 BC7 占 `65,536 B`、64×64 ASTC 4×4 占 `4,096 B`，精确 4:1 显存压缩；不支持 BC7 的适配器自动回退 CPU 解码）。后续可继续补齐离线 ASTC `.tfb` 烘焙档以服务移动端纯 ASTC 真机。
 2. **真机帧率、热降频与功耗**：本次已完成 iOS Simulator（Metal 2250×1146）与 Android Emulator（Vulkan 2400×1080）全链路启动、120 帧采样与截图目视验收；**真实手机硬件的帧率、温升与功耗曲线**不能由模拟器替代，需后续在 iOS/Android 真机连接下用 `--device-build` 采集。
 
 ## 5. 可复跑验证命令

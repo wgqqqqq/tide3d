@@ -467,6 +467,61 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "compressed_formats",
+        Draw::from(move || state.borrow().bridge.compressed_formats()),
+    )?;
+    let state = host.clone();
+    api.set(
+        "compressed_base",
+        Uploads::from(
+            move |id: u32,
+                  width: u32,
+                  height: u32,
+                  format_code: u32,
+                  srgb: bool,
+                  flags: u32,
+                  blocks: TypedArray<u8>| {
+                let ctx = blocks.ctx();
+                let bytes = blocks
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(ctx, "Detached compressed image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .compressed_base(id, width, height, format_code, srgb, flags, bytes)
+                    .map_err(|e| Exception::throw_message(ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "compressed_pbr_image",
+        Uploads::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  width: u32,
+                  height: u32,
+                  format_code: u32,
+                  srgb: bool,
+                  blocks: TypedArray<u8>| {
+                let bytes = blocks
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached compressed image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .compressed_pbr_image(id, width, height, format_code, srgb, bytes)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "compressed_residency",
+        Draw::from(move || state.borrow().bridge.compressed_residency().to_vec()),
+    )?;
+    let state = host.clone();
+    api.set(
         "pbr_image",
         Uploads::from(
             move |ctx: Ctx, id: u32, width: u32, height: u32, pixels: TypedArray<u8>| {

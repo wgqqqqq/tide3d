@@ -7,7 +7,32 @@ const MAGIC_V1 = new Uint8Array([0x54, 0x46, 0x4f, 0x52, 0x47, 0x45, 0x31, 0x00]
 const MAGIC_V2 = new Uint8Array([0x54, 0x46, 0x4f, 0x52, 0x47, 0x45, 0x32, 0x00]); // "TFORGE2\0"
 const CODEC_RGBA8 = 0;
 const CODEC_BC7 = 1;
-const encoder = new TextEncoder();
+const encoder =
+  typeof TextEncoder === 'function'
+    ? new TextEncoder()
+    : {
+        encode(str) {
+          const out = [];
+          for (let i = 0; i < str.length; i++) {
+            let c = str.charCodeAt(i);
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+            else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+              const lo = str.charCodeAt(++i);
+              c = 0x10000 + (((c - 0xd800) << 10) | (lo - 0xdc00));
+              out.push(
+                0xf0 | (c >> 18),
+                0x80 | ((c >> 12) & 0x3f),
+                0x80 | ((c >> 6) & 0x3f),
+                0x80 | (c & 0x3f),
+              );
+            } else {
+              out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            }
+          }
+          return new Uint8Array(out);
+        },
+      };
 const decoder = new TextDecoder();
 
 function withHost(fn) {
@@ -132,11 +157,21 @@ export function decodeBakedArchive(bytes) {
     cursor += keyLen;
     const rawPayload = buf.subarray(cursor, cursor + pktLen);
     cursor += pktLen;
+    let bc7Planes = null;
+    if (codec === CODEC_BC7) {
+      const planeLen = resolution * resolution;
+      bc7Planes = [
+        rawPayload.slice(0, planeLen),
+        rawPayload.slice(planeLen, planeLen * 2),
+        rawPayload.slice(planeLen * 2, planeLen * 3),
+        rawPayload.slice(planeLen * 3, planeLen * 4),
+      ];
+    }
     const packet =
       codec === CODEC_BC7
         ? decompressMaterialPacketBc7(rawPayload, resolution)
         : rawPayload.slice();
-    entries.push({ key, preset, resolution, seed, packet });
+    entries.push({ key, preset, resolution, seed, packet, ...(bc7Planes ? { bc7Planes } : {}) });
   }
   return {
     format: isV2 ? 'TFORGE2' : 'TFORGE1',

@@ -85,7 +85,35 @@ TIDE_REQUIRE_GAME=1 TIDE_JS_OUT=target/alpha-3/city node tools/campus/runtime.mj
 | **故意删除 `east-depot.glb` 与恢复** | 西岸冷启 `east-depot` 请求 `0` 次且可玩；进入东岸后显式报错 `TIDE_ASSET_MISSING east-depot: assets/east-depot.glb` 且主玩法不中断；恢复文件后零报错完整挂载 | 西岸冷启请求 `0` 次；进入东岸显式报错 `TIDE_ASSET_MISSING east-depot: HTTP 404` 且玩法不中断；恢复文件后零报错完整挂载 |
 | **20 轮跨岸往返（10,316 步 / 2,579 帧）** | `hp = 3`、`violations = 0`、`cleanupErrors = 0`；`modelsLoaded = 41`、`modelsDisposed = 40`（仅余 1 栋驻留）；`harbor-masonry` 全程仍仅 **`1` 次读取**（UUID/version 不变） | 与 Metal 完全一致：`modelsLoaded = 41`、`modelsDisposed = 40`、`harbor-masonry` 全程 **`1` 次读取**、`cleanupErrors = 0` |
 
-> **本轮仍单列待补项**：① iOS / Android **物理真机**上的触控、音频、前后台与热状态实测（已打通四端打包与模拟器路径，真机需接硬件执行 `--device`）；② 另一位独立作者只读公开 SDK 替换第三栋建筑的计时改稿样本。
+> **本轮仍单列待补项**：iOS / Android **物理真机**上的触控、外放音效、前后台与连续 10–20 分钟热降频/功耗实测（四端打包与 iOS Simulator 60 FPS 实测已全部打通，真机需连接硬件执行 `--device`）。
+
+## 第二轮进展：GPU 直传 BC7/ASTC 4:1 显存、城区档扩容（384 建筑 + 2,000 人车）与第三栋建筑改稿实测
+
+### 1. GPU 显存侧直传 BC7 / ASTC 4×4（4:1 VRAM）
+- 在 `src/driven/capabilities.rs` 与 `src/platform/browser.rs` 中自动协商 `TEXTURE_COMPRESSION_BC | TEXTURE_COMPRESSION_ASTC`；在 `src/forge_ktx2.rs` 补齐纯 Rust `encode_astc_4x4`（Void-Extent + CEM 12 4×4 2-bit 权重）。
+- 在 `packages/three/src/{mips.rs,lib.rs,web.rs}`、`packages/native-js/src/lib.rs` 与 `packages/three/scene-images.js` 中打通 `compressed_formats` / `compressed_base` / `compressed_pbr_image` / `compressed_residency`；`Forge TFORGE2` BC7 烘焙档在支持 BC7 的 GPU（Apple M4 Metal、Chrome WebGPU 等）直接上传压缩块至显存（不支持的适配器自动回退 CPU 解码）。
+- **Apple M4 Metal 硬件实测**（`cargo test --locked -p tide3d-three --lib gpu_bridge_uploads_bc7_and_astc_compressed_textures_at_4x_vram`）：256×256 BC7 底座与 PBR 贴图各占显存 **`65,536 B`**（对比 RGBA8 `262,144 B` 精确 **4.0×** 显存压缩），64×64 ASTC 4×4 占 **`4,096 B`**（精确 **4.0×**），释放后 `compressed_residency` 回落 `[0, 0]`。
+
+### 2. 城区档扩容实测：`examples/harbor-district/main.ts`（`node tools/three/reference/alpha3-district.mjs target/alpha-3/district`）
+- **场景工作量**：**384 栋**带 BC7 4:1 纹理建筑（16 格 × 24 栋，`bc7ArchiveBytes = 196,763 B`）+ 两级 HLOD（`near: 9` 格实例化详细建筑 + `far: 7` 格 Rust `StaticCluster` 远景代理）+ **2,000 个活跃人车**（400 车辆含 `freight-0` 订单签收 + 1,600 行人，繁忙中心路口可见 `680`、近场可查询干预 `110`）+ 10 轮跨区往返（累计 `100` 次格卸载）+ tick 600 跨进程存档恢复。
+
+| 宿主与分辨率 | Draws / 三角形 | 10 轮跨区 CPU（P50 / P95 / P99 / Max） | 10 轮跨区完成（P50 / P95 / P99 / Max） | 首帧冷编译（CPU / Queue） | 跨进程读档与货量 |
+| --- | --- | --- | --- | --- | --- |
+| **macOS Metal**（Apple M4，`640×400`） | `58` / `34,130` | `3.70 / 11.29 / 13.43 / 18.49 ms` | `9.33 / 19.94 / 27.58 / 36.01 ms` | `31.84 / 43.24 ms` | 一致（`0` 违规、`0` 清理错） |
+| **Chrome WebGPU**（`640×400`） | `58` / `34,130` | `1.10 / 2.00 / 3.00 / 7.70 ms` | `7.40 / 19.30 / 31.10 / 32.10 ms` | `20.10 / 100.70 ms` | 一致（`0` 违规、`0` 清理错） |
+
+### 3. 独立作者替换第三栋建筑改稿成本实测（`node tools/three/reference/oil-third-building.mjs target/alpha-3/third-building`）
+- 在隔离副本中用纯公开 SDK 向《最后一车灯油》替换中桥第三栋外部 GLB 建筑（`center-customs`，格 `0,0`，共用 `harbor-masonry.png`）：
+  - **改动量**：引擎代码改动 **`0`**、平台分支 **`0`**、手写流送代码 **`0` 行**，仅新增 `buildings.ts` **10 行声明** + `asset-pack.json` **2 条条目**。
+  - **双端验证**：macOS Metal 与 Chrome WebGPU 同屏挂载三栋建筑（`west-bank-warehouse`、`center-bank-customs`、`east-bank-depot`），共享 `harbor-masonry` 全程仍仅 **`1` 次读取**（3 个活跃租约，`cleanupErrors = 0`）。
+
+### 4. iOS Simulator 实时 120 帧基线（iPhone 17 Pro / iOS 26.3，Metal `2250×1146`，宿主机 Apple M4）
+
+| 样例 | 负载说明 | 120 帧实测 | 视觉核对 |
+| --- | --- | --- | --- |
+| `examples/harbor-district/main.ts` | 384 栋 BC7 建筑 + 两级 HLOD + 2,000 活跃人车 | **`60.00 FPS`**（P50 `16.67 ms` / P95 `16.75 ms` / P99 `16.81 ms`） | `ios-harbor-district.png` 清晰无伪影 |
+| `examples/last-oil/main.ts` | 独立 `asset-manifest.json` + 外部 GLB 两岸建筑 + 1,000 搬运工 | **`60.00 FPS`**（P50 `16.66 ms` / P95 `16.77 ms` / P99 `16.81 ms`） | `ios-last-oil.png` 外部仓库清晰挂载 |
+| `examples/tide-vault/main.ts` | 触控交互与音效基线样例 | **`60.00 FPS`**（P50 `16.66 ms` / P95 `16.75 ms` / P99 `16.82 ms`） | `ios-tide-vault.png` 渲染完整 |
 
 ## 排期时复核的基线
 
