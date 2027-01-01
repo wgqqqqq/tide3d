@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import * as N from '@tide3d/three/webgpu';
+import { crewMaterial } from './stride';
 import {
   type AssetPackModelHandle,
   Game,
@@ -31,7 +31,7 @@ import {
   mountHarborCity,
 } from './world';
 
-import { drone, mountTraffic, stride, worker } from './actors';
+import { drone, mountTraffic, worker } from './actors';
 import { harborCamera } from './camera';
 import { loadSounds, watchSounds } from './sounds';
 import { mountHarborWaterfront } from './quays';
@@ -256,16 +256,7 @@ game.levels.add('harbor', (level) => {
 
   // Player Keeper & Selection Tracking Beacon + Raider Threat
   const keeperGeo = level.own(worker(true));
-  const keeperMat = level.own(
-    idPass
-      ? new N.MeshBasicNodeMaterial({ color: 0, positionNode: stride() })
-      : new N.MeshStandardNodeMaterial({
-          vertexColors: true,
-          positionNode: stride(),
-          emissive: 0x704810,
-          roughness: 0.4,
-        }),
-  );
+  const keeperMat = level.own(crewMaterial(idPass, true));
   const keeper = new T.Mesh(keeperGeo, keeperMat);
   keeper.scale.setScalar(1.35);
   const markerMat = level.own(new T.MeshBasicMaterial({ color: 0x75ffe5 }));

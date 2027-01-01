@@ -22,7 +22,7 @@ const overrides = {
   still: ['dusk', /phase\.value\s*=\s*time\s*\*\s*1\.38;/g, 'phase.value = 0;'],
   dull: ['dusk', /planarReflectionNode:\s*N.float\(0\.96\)/g, 'planarReflectionNode: N.float(0)'],
   clear: ['dusk', /composer\.addPass\(mist\);/g, 'mist.enabled = false; composer.addPass(mist);'],
-  locked: ['actors', /const swing = N\.sin\(phase\);/g, 'const swing = N.float(0);'],
+  locked: ['stride', /const swing = N\.sin\(phase\);/g, 'const swing = N.float(0);'],
   separate: ['dusk', /packDepth:\s*true/g, 'packDepth: false'],
   uncropped: ['main', /rig\.drawWindow\(aspect\)/g, 'null'],
 };

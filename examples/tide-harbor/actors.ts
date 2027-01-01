@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import * as N from '@tide3d/three/webgpu';
+import { crewMaterial } from './stride';
 import { type Level } from '@tide3d/engine';
 import { Geometry } from '@tide3d/engine/forge';
 import { type NetworkFlow } from '@tide3d/engine/kits';
@@ -88,14 +88,6 @@ export function worker(keeper = false) {
   return body.build();
 }
 
-export function stride() {
-  // A distance phase makes a stationary agent hold its pose automatically.
-  const phase = N.positionWorld.x.add(N.positionWorld.z).mul(3.75);
-  const swing = N.sin(phase);
-  const weights = N.uv();
-  return N.positionLocal.add(N.vec3(0, weights.y.mul(swing.mul(swing)), weights.x.mul(swing)));
-}
-
 function oilBarrel() {
   const tank = model();
   for (const [x, radius, length, paint] of [
@@ -172,12 +164,7 @@ export function mountTraffic(
       : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 }),
   );
   const lightMat = level.own(new T.MeshBasicMaterial({ vertexColors: !idPass }));
-  const positionNode = stride();
-  const workerMat = level.own(
-    idPass
-      ? new N.MeshBasicNodeMaterial({ positionNode })
-      : new N.MeshStandardNodeMaterial({ positionNode, vertexColors: true, roughness: 0.75 }),
-  );
+  const workerMat = level.own(crewMaterial(idPass));
   const trucks = level.own(new T.InstancedMesh(truckGeo, truckMat, VEHICLE_COUNT));
   const lights = level.own(new T.InstancedMesh(level.own(lamps), lightMat, VEHICLE_COUNT));
   const people = level.own(new T.InstancedMesh(level.own(worker()), workerMat, WALKER_COUNT));
