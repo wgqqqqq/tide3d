@@ -74,6 +74,11 @@ elif [ "${TIDE_SCENE:-island}" = game ]; then
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}
     cp "$assets/manifest.json" "$assets/game.js" "$assets/THREE-LICENSE.txt" "$app/"
+    if [ -f "$assets/asset-manifest.json" ]; then
+        cp "$assets/asset-manifest.json" "$app/"
+        rm -rf "$app/assets"
+        if [ -d "$assets/assets" ]; then cp -R "$assets/assets" "$app/assets"; fi
+    fi
 elif [ "${TIDE_SCENE:-island}" = js ] || [ "${TIDE_SCENE:-island}" = probe ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"

@@ -29,6 +29,15 @@ pub fn simulate_with_storage(
     source: &str,
     storage_dir: Option<std::path::PathBuf>,
 ) -> Result<serde_json::Value, String> {
+    simulate_with_host(source, storage_dir, None)
+}
+
+/// Headless logic simulation with optional disk checkpoints and external asset pack.
+pub fn simulate_with_host(
+    source: &str,
+    storage_dir: Option<std::path::PathBuf>,
+    asset_pack: Option<std::sync::Arc<tide3d::asset_pack::AssetPackReader>>,
+) -> Result<serde_json::Value, String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(256 << 20);
     let rejected = track_rejections(&runtime);
@@ -45,6 +54,9 @@ pub fn simulate_with_storage(
             ctx.globals().set("__native", api)?;
             if let Some(dir) = storage_dir {
                 super::storage::bind(&ctx, dir)?;
+            }
+            if let Some(pack) = asset_pack {
+                super::asset_pack::bind(&ctx, pack)?;
             }
             ctx.eval::<(), _>(include_str!("host.js"))?;
             ctx.eval::<(), _>(source)

@@ -207,13 +207,23 @@ mod desktop {
             if self.scene.is_none() {
                 let js =
                     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let mut scene = NativeScene::new_with_storage(
+                let asset_dir = env::var_os("TIDE_ASSET_DIR")
+                    .map(PathBuf::from)
+                    .or_else(|| path.parent().map(Path::to_path_buf))
+                    .filter(|dir| dir.join("asset-manifest.json").is_file());
+                let asset_pack = asset_dir
+                    .map(tide3d::asset_pack::AssetPackReader::open_dir)
+                    .transpose()
+                    .map_err(|e| format!("asset pack: {e}"))?
+                    .map(Arc::new);
+                let mut scene = NativeScene::new_with_host(
                     &self.device,
                     &self.queue,
                     &js,
-                    size.0,
-                    size.1,
+                    size,
                     env::var_os("TIDE_SAVE_DIR").map(Into::into),
+                    asset_pack,
+                    false,
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
                 let game = list.files.len() == 1 && scene.is_game();

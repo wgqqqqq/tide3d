@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent;
+mod asset_pack;
 mod audio;
 mod bridge_profile;
 mod canvas;
@@ -833,7 +834,31 @@ impl NativeScene {
             source,
             (width, height),
             storage_dir,
+            None,
             false,
+            |_| {},
+        )
+    }
+
+    /// Supply optional save storage, an external host-managed asset pack, and
+    /// bridge profiling in one entry point.
+    pub fn new_with_host(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &str,
+        size: (u32, u32),
+        storage_dir: Option<std::path::PathBuf>,
+        asset_pack: Option<std::sync::Arc<tide3d::asset_pack::AssetPackReader>>,
+        profile: bool,
+    ) -> Result<Self, String> {
+        Self::new_configured(
+            device,
+            queue,
+            source,
+            size,
+            storage_dir,
+            asset_pack,
+            profile,
             |_| {},
         )
     }
@@ -854,17 +879,20 @@ impl NativeScene {
             source,
             (width, height),
             None,
+            None,
             enabled,
             |_| {},
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn new_configured(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         source: &str,
         (width, height): (u32, u32),
         storage_dir: Option<std::path::PathBuf>,
+        asset_pack: Option<std::sync::Arc<tide3d::asset_pack::AssetPackReader>>,
         profile: bool,
         configure: impl FnOnce(&Runtime),
     ) -> Result<Self, String> {
@@ -923,6 +951,11 @@ impl NativeScene {
             }
             if let Some(dir) = storage_dir {
                 storage::bind(&ctx, dir)
+                    .catch(&ctx)
+                    .map_err(|e| e.to_string())?;
+            }
+            if let Some(pack) = asset_pack {
+                asset_pack::bind(&ctx, pack)
                     .catch(&ctx)
                     .map_err(|e| e.to_string())?;
             }

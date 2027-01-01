@@ -36,9 +36,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let start = Instant::now();
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.;
+    let asset_pack = request["assetDir"]
+        .as_str()
+        .map(PathBuf::from)
+        .or_else(|| {
+            dir.join("asset-manifest.json")
+                .is_file()
+                .then(|| dir.clone())
+        })
+        .map(tide3d::asset_pack::AssetPackReader::open_dir)
+        .transpose()?
+        .map(std::sync::Arc::new);
     let result = if request["headless"] == true {
         let storage = (request["checkSave"] == true).then(|| dir.join("saves"));
-        agent::simulate_with_storage(&source, storage)?
+        agent::simulate_with_host(&source, storage, asset_pack)?
     } else {
         let instance = gpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
@@ -65,12 +76,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         let view = target.create_view(&Default::default());
         let device_ms = ms(start);
-        let mut scene = NativeScene::new_with_bridge_profile(
+        let mut scene = NativeScene::new_with_host(
             &device,
             &queue,
             &source,
-            WIDTH,
-            HEIGHT,
+            (WIDTH, HEIGHT),
+            None,
+            asset_pack,
             request["bridgeProfile"] == true,
         )?;
         let mut bridge = Vec::new();

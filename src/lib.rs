@@ -28,6 +28,7 @@ pub mod transform_tree;
 pub mod visibility;
 pub use game::{Game, GameLoop, Step};
 pub use terrain::{Terrain, TerrainStats};
+pub mod asset_pack;
 pub mod driven;
 mod environment;
 pub mod forge;

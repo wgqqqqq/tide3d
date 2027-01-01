@@ -63,7 +63,29 @@ TIDE_REQUIRE_GAME=1 TIDE_JS_OUT=target/alpha-3/city node tools/campus/runtime.mj
 TIDE_REQUIRE_GAME=1 TIDE_JS_OUT=target/alpha-3/city node tools/campus/runtime.mjs ../qiushi-city/game diagnostic
 ```
 
-第一轮需随实现交付新测试。拟用 `node tools/three/reference/oil-assets.mjs target/alpha-3/assets` 在隔离目录复跑正常、缺文件和恢复三种情况，输出逐资源读取与释放记录、逻辑断言和视图。该命令目前尚未实现。
+第一轮交付验证命令已落地为 `node tools/three/reference/oil-assets.mjs target/alpha-3/assets`，在隔离目录复跑正常三视角、故意缺失东岸 GLB 文件与恢复、以及 20 轮跨岸往返零泄漏，输出逐资源读取与释放记录、渲染器驻留采样和视图截图。
+
+## 第一轮已落地实现与双端实测结果
+
+在 `feat/alpha3-asset-pack` 上完成第一轮核心基础设施与双端验收（`examples/last-oil/main.ts` 保留零平台分支，未挂载外部清单时自动回退原程序化建筑作为对照）：
+
+- **纯 Rust 版本化外部资产索引**（`src/asset_pack.rs`，`#![forbid(unsafe_code)]`，零新增 Cargo 依赖）：支持 `asset-manifest.json` v1（逻辑 ID、相对安全路径、SHA-256 内容版本、精确字节数、依赖检查）、确定性错误码 `TIDE_ASSET_MISSING <id>` / `TIDE_ASSET_CORRUPT <id>` 与逐 ID 宿主读写计数，纯 Rust 宿主亦可直接消费。
+- **四端宿主按需读取与独立分包**：
+  - 打包器（`tools/three/native/asset-pack.mjs`、`game.mjs`、`mobile-game.mjs`、`build-ios.sh`、`build-android.sh`）将 `examples/last-oil/asset-pack.json` 声明的 5 份外部资产（共享 `harbor-masonry.png`，西岸 `west-warehouse.glb` + `west-facade.png`，东岸 `east-depot.glb` + `east-facade.png`，授权记录见 `examples/last-oil/CREDITS.md`）独立输出至 `asset-manifest.json` + `assets/*`，**不内联进 `game.js`**。
+  - 原生桌面/Agent（`packages/native-js/src/asset_pack.rs`、`tide-view.rs`、`tide-agent.rs`）、移动端（`examples/mobile/src/javascript.rs`，兼容 iOS `.app` bundle 与 Android `AssetManager`）与 Web（`game.html`、`tools/agent/web.mjs` 仅白名单放行）统一暴露 `__tideAssetPack`。
+- **Engine SDK**（`packages/engine/asset-pack.js`）：提供 `openAssetPack()` / `AssetPack`（`readBytes`、`acquireTexture` 引用计数共享租约、`loadModel` 私有几何/贴图与共享贴图租约绑定与自动回收）。《最后一车灯油》通过 `examples/last-oil/buildings.ts` 声明式接入两岸建筑，更换或新增第三栋建筑仅需增加 1 条声明与 `asset-pack.json` 条目，无需写平台分支或分区调度。
+
+### `node tools/three/reference/oil-assets.mjs target/alpha-3/assets` 实测（Apple M4，640×400）
+
+| 场景 | macOS Metal（QuickJS + `tide-agent`） | Chrome WebGPU（Playwright） |
+| --- | --- | --- |
+| **冷启动西岸（tick 35）** | `west-warehouse` 挂载；`east-depot` / `east-facade` 宿主请求 **`0` 次 / `0 B`**；`harbor-masonry` `1` 次（`15,657 B`）；`baseImages = 5`、`activeBatches = 33`、`geometryBytes = 79,048` | 与 Metal 逐项一致：`east-*` 请求 **`0` 次 / `0 B`**；`baseImages = 5`、`activeBatches = 33`、`geometryBytes = 79,048` |
+| **中桥两岸同时驻留（tick 245）** | 西岸仓库 + 东岸油库同屏挂载；`harbor-masonry` 仍仅 **`1` 次读取**（2 个活跃租约，同 UUID & `version = 1`）；`baseImages = 6`（仅增东岸私有贴图）、`activeBatches = 36` | 与 Metal 逐项一致：`harbor-masonry` 仍仅 **`1` 次读取**、2 个活跃租约；`baseImages = 6`、`activeBatches = 36` |
+| **东岸西岸退出（tick 480）** | 西岸仓库卸载并释放（`modelsDisposed = 1`）；`harbor-masonry` 仍为 **`1` 次读取**、同 UUID & `version = 1`（零重复上传）；`baseImages` 回落至 **`5`**、`activeBatches = 31` | 与 Metal 逐项一致：`baseImages` 回落至 **`5`**、`activeBatches = 31`、`cleanupErrors = 0` |
+| **故意删除 `east-depot.glb` 与恢复** | 西岸冷启 `east-depot` 请求 `0` 次且可玩；进入东岸后显式报错 `TIDE_ASSET_MISSING east-depot: assets/east-depot.glb` 且主玩法不中断；恢复文件后零报错完整挂载 | 西岸冷启请求 `0` 次；进入东岸显式报错 `TIDE_ASSET_MISSING east-depot: HTTP 404` 且玩法不中断；恢复文件后零报错完整挂载 |
+| **20 轮跨岸往返（10,316 步 / 2,579 帧）** | `hp = 3`、`violations = 0`、`cleanupErrors = 0`；`modelsLoaded = 41`、`modelsDisposed = 40`（仅余 1 栋驻留）；`harbor-masonry` 全程仍仅 **`1` 次读取**（UUID/version 不变） | 与 Metal 完全一致：`modelsLoaded = 41`、`modelsDisposed = 40`、`harbor-masonry` 全程 **`1` 次读取**、`cleanupErrors = 0` |
+
+> **本轮仍单列待补项**：① iOS / Android **物理真机**上的触控、音频、前后台与热状态实测（已打通四端打包与模拟器路径，真机需接硬件执行 `--device`）；② 另一位独立作者只读公开 SDK 替换第三栋建筑的计时改稿样本。
 
 ## 排期时复核的基线
 
