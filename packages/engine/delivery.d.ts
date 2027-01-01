@@ -1,3 +1,5 @@
+import type { NetworkFlow } from './network.js';
+
 export interface DeliveryPlan {
   readonly sites: readonly {
     id: string;
@@ -20,6 +22,9 @@ export class Delivery {
   constructor(plan: DeliveryPlan, saved?: string);
   /** Submit the committed position each fixed tick. True only on first receipt. */
   observe(tick: number, order: string, carrier: string, position: { x: number; z: number }): boolean;
+  /** Observe all pending carriers by persistent ID, including off-screen vehicles.
+   * Call once per fixed step. Returns the number of new receipts. */
+  observeNetwork(flow: NetworkFlow): number;
   stock(site: string): number;
   arrival(order: string): number | undefined;
   /** Throw on future receipts or missing samples for pending orders at this fixed step. */

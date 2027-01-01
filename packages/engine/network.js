@@ -1,5 +1,6 @@
 // One Rust simulation per flow. An observation contains global counters plus
 // the selected positions. Neither editing the view nor reading it advances time.
+import { networkSource } from './lifecycle.js';
 import { indexRegions, closureTarget } from './network-regions.js';
 import {
   instanceSource,
@@ -417,6 +418,10 @@ export class NetworkFlow {
   keyAt(index) {
     this.#named();
     return this.#keys[this.idAt(index)];
+  }
+  [networkSource]() {
+    this.#named();
+    return this.#world;
   }
   get(key) {
     this.#named();

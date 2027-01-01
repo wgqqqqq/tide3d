@@ -1,13 +1,25 @@
-# Tide Harbor — 《最后一车灯油 · 万人港城》 (`examples/tide-harbor/`)
+# Tide Harbor · 最后一车灯油 · 万人港城
 
-Tide3D **Beta-2 Flagship Showcase** uniting all core engine capabilities in one zero-platform-branch TypeScript entry:
+Run `cargo tide play examples/tide-harbor/main.ts --platform desktop`. The same TypeScript entry runs on `web`, `ios` and `android`.
 
-- **10,000 active persistent agents** (`480` articulated Forge trucks/tankers + `9,520` humanoid harbor workers) running at 60 Hz in Rust `NetworkFlow`.
-- **Real 3D Raycaster picking** (`P` or pointer click) of any of the 480 vehicles to inspect its driver, cargo, order ID, and destination, plus live cross-district tracking (`V`).
-- **Dusk harbor city**: 384 BC7-textured Forge buildings + 2-tier HLOD (`StaticCluster`), warm glowing streetlamps & windows, southern harbor ocean, docked Forge freighter, and gantry cranes.
-- **On-demand external versioned GLB landmarks** (`west-refinery.glb` + `east-lighthouse.glb` sharing `harbor-granite.png`) streamed via `openAssetPack()` + `streamPartition`.
-- **Complete gameplay & persistence loop**: central drawbridge closure detour (`Space`), full harbor blockade (`X`), raider defense (`F`), East Lighthouse ignition strictly gated on real lamp-oil arrival (`E`), and cross-process save/reload (`K`).
+The keeper starts at the west refinery. Protect the lamp oil bound for the east lighthouse. All 480 trucks carry named orders on the same 5×5 road grid. Another 9,520 workers use the same streets. The city has 380 buildings, near and far representations, two streamed GLB landmarks, a freighter and two cranes.
+
+| Controls | Action |
+| --- | --- |
+| WASD or arrows | Move the keeper |
+| Click or P | Raycast a truck and inspect its manifest, route, ETA and delivery receipt |
+| V | Switch between the truck camera and the keeper |
+| B | Close the next bridge on the selected route, or the next road segment if there is no bridge. Press again to reopen it |
+| Space / X | Toggle the central bridge / all five crossings |
+| F / E | Repel a raid / light the east lighthouse |
+| K / R | Save the whole shift for the next launch / restart |
+
+ETA uses cruise speed and excludes time in queues. Trucks finish their current segment before rerouting. An equally short diversion may have the same ETA. The signed order stays attached to its truck on the return journey. Only `oil-001` supplies the lighthouse. The new six-site ledger uses a new save slot and leaves the old single-order save untouched.
 
 ```sh
-node tools/three/reference/beta2-flagship-harbor.mjs target/beta-2/tide-harbor
+node tools/three/reference/beta2-flagship-harbor.mjs --logic
+node tools/three/reference/beta2-flagship-harbor.mjs
+node tools/three/reference/beta2-traffic.mjs
 ```
+
+See the [acceptance report](../../docs/beta-2.zh-CN.md) and [traffic limits](../../docs/beta-2-traffic.zh-CN.md).

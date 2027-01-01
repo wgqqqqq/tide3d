@@ -1,10 +1,5 @@
 import * as T from '@tide3d/three';
-import {
-  type Level,
-  StaticCluster,
-  type PartitionCell,
-  streamPartition,
-} from '@tide3d/engine';
+import { type Level, StaticCluster, type PartitionCell, streamPartition } from '@tide3d/engine';
 import {
   Assets,
   ForgeCache,
@@ -14,7 +9,7 @@ import {
   encodeBakedArchive,
   loadBakedArchive,
 } from '@tide3d/engine/forge';
-import { Delivery, NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
+import { Delivery, type NetworkAgent, NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
 
 export const GRID_SIDE = 5;
 export const BLOCK_SIZE = 64;
@@ -24,11 +19,18 @@ export const VEHICLE_COUNT = 480;
 export const WALKER_COUNT = 9520;
 export const TOTAL_AGENTS = VEHICLE_COUNT + WALKER_COUNT; // 10,000 active agents
 
-// Node indices on 5x5 grid (row z = 0..4, col x = 0..4):
-// Row z=2 (zCoord = 0, Main Harbor Boulevard): 10 (-128,0) -- 11 (-64,0) -- 12 (0,0) -- 13 (64,0) -- 14 (128,0)
-export const WEST_REFINERY_NODE = 10;
-export const CENTRAL_HUB_NODE = 12;
-export const EAST_LIGHTHOUSE_NODE = 14;
+// Row-major nodes. The lighthouse accepts only the mission's lamp oil.
+export const HARBOR_SITES = [
+  { id: 'west-refinery', name: 'WEST REFINERY', node: 10 },
+  { id: 'north-docks', name: 'NORTH DOCKS', node: 2 },
+  { id: 'central-quay', name: 'CENTRAL QUAY', node: 12 },
+  { id: 'iron-foundry', name: 'IRON FOUNDRY', node: 20 },
+  { id: 'customs-yard', name: 'CUSTOMS YARD', node: 22 },
+  { id: 'east-lighthouse', name: 'EAST LIGHTHOUSE', node: 14 },
+] as const;
+type Site = (typeof HARBOR_SITES)[number];
+export const [REFINERY, , , , , LIGHTHOUSE] = HARBOR_SITES;
+export const SITE_RADIUS = 5;
 
 // Undirected edge indices on 5x5 grid (horizontal edges 0..19: edge = z * 4 + x):
 // The 5 west-to-east harbor crossings between x=-64 and x=0 are edges 1, 5, 9 (Main Drawbridge), 13, 17.
@@ -36,14 +38,17 @@ export const MAIN_BRIDGE_EDGE = 9;
 export const ALL_EASTBOUND_BRIDGES = [1, 5, 9, 13, 17] as const;
 export const HERO_TANKER_KEY = 'oil-001';
 
-export interface VehicleManifest {
-  key: string;
-  driver: string;
-  cargo: string;
-  orderId: string;
-  origin: string;
-  destination: string;
-  isOilTanker: boolean;
+export interface VehiclePlan {
+  readonly key: string;
+  readonly orderId: string;
+  readonly originSite: Site;
+  readonly destinationSite: Site;
+  readonly from: number;
+  readonly to: number;
+  readonly progress: number;
+  readonly speed: number;
+  readonly driver: string;
+  readonly cargo: string;
 }
 
 const DRIVERS = [
@@ -60,38 +65,22 @@ const DRIVERS = [
   'PARK',
   'ROSSI',
 ];
-const CARGOS = ['LAMP OIL', 'STEEL COILS', 'TIMBER', 'PROVISIONS', 'TURBINE PARTS', 'SEA SALT'];
-const DISTRICTS = [
-  'WEST REFINERY',
-  'NORTH DOCKS',
-  'CENTRAL QUAY',
-  'IRON FOUNDRY',
-  'CUSTOMS YARD',
-  'EAST LIGHTHOUSE',
-];
+const CARGOS = ['STEEL COILS', 'TIMBER', 'PROVISIONS', 'TURBINE PARTS', 'SEA SALT'];
 
-export function manifestForVehicle(index: number): VehicleManifest {
-  if (index === 0) {
-    return {
-      key: HERO_TANKER_KEY,
-      driver: 'CAPT. LIN',
-      cargo: 'LAMP OIL',
-      orderId: 'ORD-0001',
-      origin: 'WEST REFINERY',
-      destination: 'EAST LIGHTHOUSE',
-      isOilTanker: true,
-    };
-  }
-  const num = String(index + 1).padStart(4, '0');
-  const isOilTanker = index % 12 === 0;
+export function manifestForVehicle(plan: VehiclePlan) {
+  const { key, driver, cargo, orderId, originSite, destinationSite } = plan;
   return {
-    key: `veh-${num}`,
-    driver: DRIVERS[index % DRIVERS.length],
-    cargo: isOilTanker ? 'LAMP OIL' : CARGOS[1 + (index % (CARGOS.length - 1))],
-    orderId: `ORD-${num}`,
-    origin: DISTRICTS[index % DISTRICTS.length],
-    destination: DISTRICTS[(index * 3 + 5) % DISTRICTS.length],
-    isOilTanker,
+    key,
+    driver,
+    cargo,
+    orderId,
+    origin: originSite.name,
+    originId: originSite.id,
+    originNode: originSite.node,
+    destination: destinationSite.name,
+    destinationId: destinationSite.id,
+    destinationNode: destinationSite.node,
+    isOilTanker: key === HERO_TANKER_KEY,
   };
 }
 
@@ -128,68 +117,103 @@ function directedLanes(roads: RoadNetwork): [number, number][] {
   return lanes;
 }
 
-export function createHarborVehicles(roads: RoadNetwork, saved?: unknown): NetworkFlow {
-  const lanes = directedLanes(roads); // 80 directed lanes
-  const gap = 1.45;
-  const offset = 1.15;
-  const perLane = Math.ceil(VEHICLE_COUNT / lanes.length); // 15 trucks/lane (~34% occupancy -> flows & detours without gridlock)
-  const usable = BLOCK_SIZE - gap * 2;
-  const stepSpace = usable / perLane;
+export const VEHICLE_GAP = 1.45;
 
-  // Find directed lane index for (WEST_REFINERY_NODE -> WEST_REFINERY_NODE + 1)
-  const heroLaneIdx = lanes.findIndex(([a, b]) => a === WEST_REFINERY_NODE && b === WEST_REFINERY_NODE + 1);
-  const slotCounts = new Int32Array(lanes.length);
-
-  const agents: {
-    id: string;
-    from: number;
-    to: number;
-    progress: number;
-    speed: number;
-    goal: number;
-  }[] = [];
-
-  // Agent 0: flagship lamp-oil tanker heading from West Refinery (10) -> East Lighthouse (14)
-  agents.push({
-    id: HERO_TANKER_KEY,
-    from: WEST_REFINERY_NODE,
-    to: WEST_REFINERY_NODE + 1,
-    progress: gap + 0.4,
-    speed: 16.0,
-    goal: EAST_LIGHTHOUSE_NODE,
-  });
-  slotCounts[heroLaneIdx] = 1;
-
-  for (let i = 1; i < VEHICLE_COUNT; i++) {
-    let laneIdx = i % lanes.length;
-    while (slotCounts[laneIdx] >= perLane) {
-      laneIdx = (laneIdx + 1) % lanes.length;
-    }
-    const slot = slotCounts[laneIdx]++;
-    const [from, to] = lanes[laneIdx];
-    const m = manifestForVehicle(i);
-    const rawGoal = (from + 1 + ((i * 7 + 3) % (roads.nodes.length - 1))) % roads.nodes.length;
-    const goal = rawGoal === from ? to : rawGoal;
-    agents.push({
-      id: m.key,
+// Start the shift with trucks already distributed over the city's directed lanes.
+// The dispatch site and the first visible lane need not be the same place.
+export function buildVehiclePlans(roads: RoadNetwork, count = VEHICLE_COUNT): VehiclePlan[] {
+  const lanes = directedLanes(roads);
+  const heroLane = lanes.findIndex(([a, b]) => a === REFINERY.node && b === a + 1);
+  const spacing = (BLOCK_SIZE - 2 * VEHICLE_GAP) / Math.ceil(count / lanes.length);
+  const depots = HARBOR_SITES.filter((s) => s !== LIGHTHOUSE);
+  return Array.from({ length: count }, (_, i) => {
+    // Swap the first slot with the hero's lane to keep an even population.
+    const lane = i === 0 ? heroLane : i === heroLane ? 0 : i % lanes.length;
+    const [from, to] = lanes[lane];
+    const slot = Math.floor(i / lanes.length);
+    const destinations = depots.filter((s) => s.node !== from && s.node !== to);
+    const destinationSite = i === 0 ? LIGHTHOUSE : destinations[(i + slot) % destinations.length];
+    const origins = HARBOR_SITES.filter((s) => s !== destinationSite);
+    const originSite = i === 0 ? REFINERY : origins[(lane + slot) % origins.length];
+    const num = String(i + 1).padStart(4, '0');
+    return {
+      key: i === 0 ? HERO_TANKER_KEY : `veh-${num}`,
+      orderId: `ORD-${num}`,
+      driver: i === 0 ? 'CAPT. LIN' : DRIVERS[i % DRIVERS.length],
+      cargo: i === 0 ? 'LAMP OIL' : CARGOS[i % CARGOS.length],
+      originSite,
+      destinationSite,
       from,
       to,
-      progress: gap + slot * stepSpace,
-      speed: 12.8 + (i % 7) * 0.65,
-      goal,
-    });
-  }
+      progress: VEHICLE_GAP + slot * spacing + (i === 0 ? 0.4 : 0),
+      speed: i === 0 ? 16 : 12.8 + (i % 7) * 0.65,
+    };
+  });
+}
 
-  return new NetworkFlow(roads, { offset, gap, agents }, saved as never);
+export function createHarborVehicles(roads: RoadNetwork, plans: VehiclePlan[], saved?: unknown) {
+  const agents = plans.map(({ key, from, to, progress, speed, destinationSite }) => ({
+    id: key,
+    from,
+    to,
+    progress,
+    speed,
+    goal: destinationSite.node,
+  }));
+  return new NetworkFlow(
+    roads,
+    { offset: 1.15, gap: VEHICLE_GAP, agents },
+    saved as string | undefined,
+  );
+}
+
+export function createHarborDelivery(roads: RoadNetwork, plans: VehiclePlan[], saved?: unknown) {
+  const sites = HARBOR_SITES.map((site) => ({
+    id: site.id,
+    ...roads.nodes[site.node],
+    radius: SITE_RADIUS,
+    stock: plans.filter((p) => p.originSite === site).length,
+  }));
+  const orders = plans.map(({ key, orderId, originSite, destinationSite }) => ({
+    id: orderId,
+    carrier: key,
+    from: originSite.id,
+    to: destinationSite.id,
+    quantity: 1,
+  }));
+  return new Delivery({ sites, orders }, saved as string | undefined);
+}
+
+// A closure cannot revoke a lane the vehicle has already entered. Forecast from
+// the next junction, using cruise speed even when the truck is queued.
+export function liveRoute(roads: RoadNetwork, pose: NetworkAgent, speed: number, closed: number[]) {
+  const routeNodes = roads.path(pose.to, pose.goal, closed);
+  const blocked = !routeNodes.length && pose.to !== pose.goal;
+  const edges = routeNodes.slice(1).map((b, i) => {
+    const a = routeNodes[i];
+    return roads.edges.findIndex(([u, v]) => (u === a && v === b) || (u === b && v === a));
+  });
+  const bridges = edges.filter((edge) => ALL_EASTBOUND_BRIDGES.some((b) => b === edge));
+  const remainingMeters = blocked
+    ? null
+    : Math.max(0, BLOCK_SIZE - pose.progress) + Math.max(0, routeNodes.length - 1) * BLOCK_SIZE;
+  return {
+    routeNodes,
+    bridges,
+    blocked,
+    remainingMeters,
+    etaSec: remainingMeters === null ? null : remainingMeters / speed,
+    nextClosure: bridges[0] ?? edges[0] ?? null,
+  };
 }
 
 export function createHarborWalkers(roads: RoadNetwork, saved?: unknown): NetworkFlow {
   const lanes = directedLanes(roads); // 80 directed lanes
   const gap = 0.36;
   const offset = 0.26;
-  const perLane = Math.ceil(WALKER_COUNT / lanes.length); // 117
+  const perLane = Math.ceil(WALKER_COUNT / lanes.length);
   const usable = BLOCK_SIZE - gap * 2;
-  const stepSpace = usable / perLane; // 0.575 m > 0.36 m
+  const stepSpace = usable / perLane;
 
   const agents: {
     id: string;
@@ -217,27 +241,6 @@ export function createHarborWalkers(roads: RoadNetwork, saved?: unknown): Networ
   }
 
   return new NetworkFlow(roads, { offset, gap, agents }, saved as never);
-}
-
-export function createLampOilDelivery(roads: RoadNetwork, saved?: unknown): Delivery {
-  return new Delivery(
-    {
-      sites: [
-        { id: 'west', ...roads.nodes[WEST_REFINERY_NODE], radius: 10, stock: 1 },
-        { id: 'lighthouse', ...roads.nodes[EAST_LIGHTHOUSE_NODE], radius: 10 },
-      ],
-      orders: [
-        {
-          id: 'lamp-oil',
-          carrier: HERO_TANKER_KEY,
-          from: 'west',
-          to: 'lighthouse',
-          quantity: 1,
-        },
-      ],
-    },
-    saved as never,
-  );
 }
 
 // Multi-part articulated port oil tanker / cargo truck geometry (NOT a single cube!)
@@ -296,7 +299,7 @@ export interface CityBlockBuilding {
   style: 0 | 1 | 2;
 }
 
-// 16 harbor city blocks (4x4 quadrants nestled between the 5x5 street grid) x 24 buildings = 384 buildings
+// Reserve four lots around the plaza. Report the occupied lots from the generated list.
 export function buildHarborCityBuildings(): CityBlockBuilding[] {
   const out: CityBlockBuilding[] = [];
   for (let bz = 0; bz < 4; bz++) {
@@ -311,7 +314,7 @@ export function buildHarborCityBuildings(): CityBlockBuilding[] {
         const z = cz - 19 + gz * 12.6;
         // Keep space around central drawbridge plaza clear so traffic is richly visible
         if (Math.abs(x) < 18 && Math.abs(z) < 22) continue;
-        const h = 9 + (((bx * 17 + bz * 31 + i * 13) & 15) * 1.4);
+        const h = 9 + ((bx * 17 + bz * 31 + i * 13) & 15) * 1.4;
         out.push({
           x,
           z,
@@ -332,9 +335,11 @@ export interface HarborDistrictView {
   inspect(): {
     totalBuildings: number;
     nearCells: number;
+    nearKeys: string[];
     farCells: number;
     residentBuildings: number;
     cleanupErrors: number;
+    failures: { key: string; error: string }[];
   };
 }
 
@@ -348,17 +353,38 @@ export function mountHarborCity(
     {
       preset: 'paintedSteel' as const,
       presetId: MATERIAL_PRESET_IDS.paintedSteel,
-      params: { color: '#274d6e', edgeWear: 0.45, rust: 0.34, rustStreaks: 0.4, resolution: 128, seed: 601 },
+      params: {
+        color: '#274d6e',
+        edgeWear: 0.45,
+        rust: 0.34,
+        rustStreaks: 0.4,
+        resolution: 128,
+        seed: 601,
+      },
     },
     {
       preset: 'weatheredConcrete' as const,
       presetId: MATERIAL_PRESET_IDS.weatheredConcrete,
-      params: { color: '#8f97a3', staining: 0.45, cracks: 0.3, wear: 0.25, resolution: 128, seed: 602 },
+      params: {
+        color: '#8f97a3',
+        staining: 0.45,
+        cracks: 0.3,
+        wear: 0.25,
+        resolution: 128,
+        seed: 602,
+      },
     },
     {
       preset: 'paintedSteel' as const,
       presetId: MATERIAL_PRESET_IDS.paintedSteel,
-      params: { color: '#8e3f32', edgeWear: 0.45, rust: 0.38, rustStreaks: 0.35, resolution: 128, seed: 603 },
+      params: {
+        color: '#8e3f32',
+        edgeWear: 0.45,
+        rust: 0.38,
+        rustStreaks: 0.35,
+        resolution: 128,
+        seed: 603,
+      },
     },
   ];
   const entries = presets.map((p) => {
@@ -413,10 +439,11 @@ export function mountHarborCity(
   const box = level.own(new T.BoxGeometry(1, 1, 1));
   const dummy = new T.Object3D();
 
-  const live = new Map<string, { tier: 'near' | 'far'; count: number }>();
-
   const grid = level.own(
-    streamPartition<CityBlockBuilding, { tier: 'near' | 'far'; node?: T.Group; cluster?: StaticCluster; dispose(): void }>({
+    streamPartition<
+      CityBlockBuilding,
+      { tier: 'near' | 'far'; node?: T.Group; cluster?: StaticCluster; dispose(): void }
+    >({
       cellSize: BLOCK_SIZE,
       origin: [-128, -128],
       near: 1,
@@ -485,58 +512,52 @@ export function mountHarborCity(
           },
         };
       },
-      mount(cell, payload) {
-        live.set(cell.key, { tier: payload.tier, count: cell.items.length });
-        if (payload.tier === 'far' && payload.cluster) {
-          payload.cluster.build('far');
-          return {
-            dispose() {
-              live.delete(cell.key);
-              payload.dispose();
-            },
-          };
-        }
+      mount(_cell, payload) {
+        payload.cluster?.build('far');
         if (payload.node) level.root.add(payload.node);
-        return {
-          dispose() {
-            live.delete(cell.key);
-            if (payload.node) level.root.remove(payload.node);
-            payload.dispose();
-          },
-        };
+        // streamPartition owns the payload and disposes it after detaching.
+        return { dispose: () => payload.node?.removeFromParent() };
       },
     }),
   );
+  const lots = new Map<string, number>();
+  for (const building of buildings) {
+    const key = grid.cellAt(building);
+    lots.set(key, (lots.get(key) ?? 0) + 1);
+  }
 
   return {
     grid,
     bc7ArchiveBytes: bc7Archive.byteLength,
     inspect() {
-      let nearCells = 0;
-      let farCells = 0;
-      let residentBuildings = 0;
-      for (const entry of live.values()) {
-        if (entry.tier === 'near') nearCells++;
-        else farCells++;
-        residentBuildings += entry.count;
-      }
+      // During an LOD change the replacement mounts before the old view
+      // retires. Use the stream's committed set rather than a second key map.
+      const { near, far, cleanupErrors, failures } = grid.stats;
       return {
         totalBuildings: buildings.length,
-        nearCells,
-        farCells,
-        residentBuildings,
-        cleanupErrors: grid.stats.cleanupErrors,
+        nearCells: near.length,
+        nearKeys: near,
+        farCells: far.length,
+        residentBuildings: [...near, ...far].reduce((n, key) => n + lots.get(key)!, 0),
+        cleanupErrors,
+        failures,
       };
     },
   };
 }
 
-// Dusk harbor waterfront: dark shimmering sea, seawall quay, Forge freighter, gantry cranes & streetlamps
-export function mountHarborWaterfront(level: Level, idPass: boolean): {
-  setLighthouseLit(lit: boolean, timeSec: number): void;
-  setBridgeClosed(closed: boolean): void;
-  setAllBlocked(blocked: boolean): void;
-} {
+// Keep depth and transforms intact in the visibility pass, including for
+// externally loaded multi-mesh assets. The asset owners retain their resources.
+export function maskMeshes(root: T.Object3D, black: T.MeshBasicMaterial) {
+  root.traverse((object) => {
+    const mesh = object as T.Mesh;
+    if (mesh.isMesh) {
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(() => black) : black;
+    }
+  });
+}
+
+export function mountHarborWaterfront(level: Level, roads: RoadNetwork, idPass: boolean) {
   const occluderMat = level.own(new T.MeshBasicMaterial({ color: 0x000000 }));
 
   // City concrete deck + avenues (bounded right at West/East Pier seawalls)
@@ -581,14 +602,15 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
   level.add(eastQuay, westQuay);
   level.add(quay);
 
-  // Forge Freighter & Gantry Cranes along the South Quay (skipped in pure ID occlusion pass)
-  if (!idPass) {
+  // Forge freighter, cranes and streetlamps are occluders in both passes.
+  {
     const cache = level.own(new ForgeCache());
     const freighter = level.own(
       Assets.freighter({ length: 48, beam: 11, seed: 2026, cache, resolution: 64 }),
     );
     freighter.root.position.set(-48, -0.8, 174);
     freighter.root.rotation.y = Math.PI / 2;
+    if (idPass) maskMeshes(freighter.root, occluderMat);
     level.add(freighter.root);
 
     for (const cx of [-74, 48]) {
@@ -596,12 +618,15 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
         Assets.crane({ boomLength: 16, height: 18, seed: cx + 500, cache, resolution: 64 }),
       );
       crane.root.position.set(cx, 0, 146);
+      if (idPass) maskMeshes(crane.root, occluderMat);
       level.add(crane.root);
     }
 
     // Glowing warm amber streetlamps along Main Harbor Boulevard (z = -6 and z = +6)
     const poleGeo = level.own(new T.BoxGeometry(0.28, 6.2, 0.28));
-    const poleMat = level.own(new T.MeshStandardMaterial({ color: 0x384352, metalness: 0.6, roughness: 0.5 }));
+    const poleMat = level.own(
+      new T.MeshStandardMaterial({ color: 0x384352, metalness: 0.6, roughness: 0.5 }),
+    );
     const bulbGeo = level.own(new T.BoxGeometry(0.65, 0.35, 0.65));
     const bulbMat = level.own(
       new T.MeshStandardMaterial({
@@ -612,8 +637,12 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
       }),
     );
     const lampXs = [-112, -80, -48, -16, 16, 48, 80, 112];
-    const poles = level.own(new T.InstancedMesh(poleGeo, poleMat, lampXs.length * 2));
-    const bulbs = level.own(new T.InstancedMesh(bulbGeo, bulbMat, lampXs.length * 2));
+    const poles = level.own(
+      new T.InstancedMesh(poleGeo, idPass ? occluderMat : poleMat, lampXs.length * 2),
+    );
+    const bulbs = level.own(
+      new T.InstancedMesh(bulbGeo, idPass ? occluderMat : bulbMat, lampXs.length * 2),
+    );
     const dummy = new T.Object3D();
     let idx = 0;
     for (const lx of lampXs) {
@@ -634,7 +663,7 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
     level.add(poles, bulbs);
   }
 
-  // Animated Central Drawbridge Gate (x = -32, z = 0) & North/South Blockade Barricades
+  // One mesh per undirected edge, perpendicular to traffic at its midpoint.
   const gateGeo = level.own(new T.BoxGeometry(1.4, 2.2, 11.5));
   const gateMat = idPass
     ? occluderMat
@@ -646,19 +675,16 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
           roughness: 0.4,
         }),
       );
-  const mainGate = new T.Mesh(gateGeo, gateMat);
-  mainGate.position.set(-32, 1.1, 0);
-  mainGate.visible = false;
-  level.add(mainGate);
-
-  const ringGates: T.Mesh[] = [];
-  for (const gz of [-128, -64, 64, 128]) {
-    const g = new T.Mesh(gateGeo, gateMat);
-    g.position.set(-32, 1.1, gz);
-    g.visible = false;
-    level.add(g);
-    ringGates.push(g);
-  }
+  const gates = roads.edges.map(([from, to]) => {
+    const a = roads.nodes[from],
+      b = roads.nodes[to];
+    const gate = new T.Mesh(gateGeo, gateMat);
+    gate.position.set((a.x + b.x) / 2, 1.1, (a.z + b.z) / 2);
+    gate.rotation.y = Math.atan2(a.z - b.z, b.x - a.x);
+    gate.visible = false;
+    level.add(gate);
+    return gate;
+  });
 
   // East Pier Lighthouse Lantern Core & Rotating Dusk Beam (ONLY ignites after real lamp-oil delivery!)
   const lanternGeo = level.own(new T.SphereGeometry(2.1, 14, 10));
@@ -670,9 +696,8 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
       roughness: 0.25,
     }),
   );
-  const lantern = new T.Mesh(lanternGeo, lanternMat);
+  const lantern = new T.Mesh(lanternGeo, idPass ? occluderMat : lanternMat);
   lantern.position.set(130.2, 23.8, -13.0);
-  lantern.visible = !idPass;
   level.add(lantern);
 
   const beamGeo = level.own(new T.ConeGeometry(7.5, 42, 14, 1, true));
@@ -708,11 +733,13 @@ export function mountHarborWaterfront(level: Level, idPass: boolean): {
         beam.visible = false;
       }
     },
-    setBridgeClosed(closed: boolean) {
-      mainGate.visible = closed;
+    setClosures(closed: readonly number[]) {
+      gates.forEach((gate, edge) => {
+        gate.visible = closed.includes(edge);
+      });
     },
-    setAllBlocked(blocked: boolean) {
-      for (const g of ringGates) g.visible = blocked;
+    visibleGates() {
+      return gates.flatMap((gate, edge) => (gate.visible ? [edge] : []));
     },
   };
 }

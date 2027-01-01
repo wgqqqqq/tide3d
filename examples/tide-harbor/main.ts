@@ -1,13 +1,3 @@
-// Tide3D Beta-2 Flagship: 《最后一车灯油 · 万人港城》 (Last Oil: 10,000-Agent Harbor City)
-// One zero-platform-branch TypeScript entry uniting:
-//   - 10,000 active persistent agents (480 articulated trucks + 9,520 pedestrians) on a 5x5 harbor grid
-//   - Real 3D Raycaster picking of ANY of the 480 vehicles (inspect driver, cargo, order, destination)
-//   - Central drawbridge closure detour (Space) & full harbor blockade (KeyX)
-//   - Real external versioned GLB landmarks (west-refinery.glb + east-lighthouse.glb sharing harbor-granite.png)
-//     streamed strictly on demand via openAssetPack() + streamPartition
-//   - 384 BC7-textured Forge buildings + 2-tier HLOD (StaticCluster) + dusk harbor freighter, cranes & streetlights
-//   - Complete lamp-oil delivery contract + raider defense (KeyF) + East Lighthouse ignition strictly gated on arrival
-//   - Cross-process save/reload persistence (KeyK)
 import * as T from '@tide3d/three';
 import {
   type AssetPackModelHandle,
@@ -21,7 +11,9 @@ import {
 } from '@tide3d/engine';
 import {
   ALL_EASTBOUND_BRIDGES,
+  HARBOR_SITES,
   HERO_TANKER_KEY,
+  LIGHTHOUSE,
   MAIN_BRIDGE_EDGE,
   TOTAL_AGENTS,
   VEHICLE_COUNT,
@@ -30,11 +22,14 @@ import {
   buildHarborRoads,
   buildTruckGeometry,
   buildWalkerGeometry,
+  buildVehiclePlans,
+  createHarborDelivery,
   createHarborVehicles,
   createHarborWalkers,
-  createLampOilDelivery,
   encodeIdColor,
+  liveRoute,
   manifestForVehicle,
+  maskMeshes,
   mountHarborCity,
   mountHarborWaterfront,
 } from './world';
@@ -47,7 +42,7 @@ const game = new Game({
   camera,
   systems: [levels, ui],
   panelInput: true,
-  saveKey: 'tide-harbor.v1',
+  saveKey: 'tide-harbor.v2',
   keys: {
     KeyW: 'up',
     ArrowUp: 'up',
@@ -58,6 +53,7 @@ const game = new Game({
     KeyD: 'right',
     ArrowRight: 'right',
     Space: 'bridge',
+    KeyB: 'divert',
     KeyX: 'blockAll',
     KeyP: 'pick',
     KeyV: 'track',
@@ -70,14 +66,6 @@ const game = new Game({
 
 const { input } = game;
 const cityBuildings = buildHarborCityBuildings();
-
-// Deterministic manifest lookup by vehicle key
-const manifestByKey = new Map(
-  Array.from({ length: VEHICLE_COUNT }, (_, i) => {
-    const m = manifestForVehicle(i);
-    return [m.key, m] as const;
-  }),
-);
 
 interface LandmarkDef {
   id: string;
@@ -109,16 +97,20 @@ const LANDMARKS: LandmarkDef[] = [
 
 game.levels.add('harbor', (level) => {
   const roads = level.own(buildHarborRoads());
+  const plans = buildVehiclePlans(roads);
+  const byKey = new Map(plans.map((plan) => [plan.key, plan]));
+  const oilOrder = plans[0].orderId;
   const {
     state: s,
     systems: { vehicles, walkers, cargo },
   } = level.world('tideHarbor', {
-    version: 1,
+    version: 2,
     state: {
       x: -1280, // world X * 10 (starts at West Refinery Pier x = -128)
       z: 0, // world Z * 10
       bridgeClosed: false,
       allBlocked: false,
+      diversionEdge: -1,
       tracking: false,
       selectedKey: HERO_TANKER_KEY,
       pickCount: 0,
@@ -127,21 +119,24 @@ game.levels.add('harbor', (level) => {
       ignited: 0,
     },
     systems: {
-      vehicles: (saved) => createHarborVehicles(roads, saved),
+      vehicles: (saved) => createHarborVehicles(roads, plans, saved),
       walkers: (saved) => createHarborWalkers(roads, saved),
-      cargo: (saved) => createLampOilDelivery(roads, saved),
+      cargo: (saved) => createHarborDelivery(roads, plans, saved),
     },
     validate({ state, systems }) {
       const tick = systems.vehicles.stats.tick;
       systems.cargo.assertAt(tick);
-      const arrival = systems.cargo.arrival('lamp-oil');
+      const arrival = systems.cargo.arrival(oilOrder);
       return (
         systems.walkers.stats.tick === tick &&
         typeof state.bridgeClosed === 'boolean' &&
         typeof state.allBlocked === 'boolean' &&
         typeof state.tracking === 'boolean' &&
         typeof state.selectedKey === 'string' &&
-        manifestByKey.has(state.selectedKey) &&
+        byKey.has(state.selectedKey) &&
+        Number.isInteger(state.diversionEdge) &&
+        state.diversionEdge >= -1 &&
+        state.diversionEdge < roads.edges.length &&
         [state.x, state.z, state.pickCount, state.repelled, state.hp, state.ignited].every(
           Number.isSafeInteger,
         ) &&
@@ -178,7 +173,33 @@ game.levels.add('harbor', (level) => {
     level.add(duskHemi, sunset, sunset.target);
   }
 
-  const waterfront = mountHarborWaterfront(level, idPass);
+  const black = level.own(new T.MeshBasicMaterial({ color: 0x000000 }));
+  const waterfront = mountHarborWaterfront(level, roads, idPass);
+  function closures() {
+    const edges: number[] = s.allBlocked
+      ? [...ALL_EASTBOUND_BRIDGES]
+      : s.bridgeClosed
+        ? [MAIN_BRIDGE_EDGE]
+        : [];
+    if (s.diversionEdge >= 0 && !edges.includes(s.diversionEdge)) edges.push(s.diversionEdge);
+    return edges.sort((a, b) => a - b);
+  }
+  let closed = closures();
+
+  function selection() {
+    const plan = byKey.get(s.selectedKey)!;
+    const pose = vehicles.get(plan.key)!;
+    return {
+      manifest: manifestForVehicle(plan),
+      selectedPose: pose,
+      liveRoute: liveRoute(roads, pose, plan.speed, closed),
+      orderStatus: {
+        arrivedTick: cargo.arrival(plan.orderId) ?? null,
+        destinationStock: cargo.stock(plan.destinationSite.id),
+      },
+    };
+  }
+
   const city = mountHarborCity(level, cityBuildings, idPass);
 
   // External Versioned GLB Landmarks (West Oil Refinery + East Lighthouse sharing harbor-granite.png)
@@ -188,7 +209,7 @@ game.levels.add('harbor', (level) => {
   let landmarkStream: ReturnType<typeof streamPartition> | null = null;
   let lastLandmarkError: string | null = null;
 
-  if (pack && !idPass) {
+  if (pack) {
     const models = level.own(new Models());
     level.own(pack);
     landmarkStream = level.own(
@@ -216,6 +237,7 @@ game.levels.add('harbor', (level) => {
         },
         mount(cell, handle) {
           const item = cell.items[0];
+          if (idPass) maskMeshes(handle.scene, black);
           handle.scene.position.set(item.x, 0, item.z);
           level.root.add(handle.scene);
           mountedLandmarks.set(item.id, handle);
@@ -223,7 +245,6 @@ game.levels.add('harbor', (level) => {
             dispose() {
               mountedLandmarks.delete(item.id);
               level.root.remove(handle.scene);
-              handle.dispose();
             },
           };
         },
@@ -231,7 +252,7 @@ game.levels.add('harbor', (level) => {
     );
   }
 
-  // Multi-part articulated 2,000 Vehicles & 8,000 Pedestrians bound directly to Rust NetworkFlow
+  // Instance IDs follow the stable network slots in the full draw window.
   const truckGeo = level.own(buildTruckGeometry());
   const walkerGeo = level.own(buildWalkerGeometry());
   const truckMat = level.own(
@@ -276,21 +297,19 @@ game.levels.add('harbor', (level) => {
   const keeperMat = level.own(
     new T.MeshStandardMaterial({ color: 0xffe48c, emissive: 0x704810, roughness: 0.4 }),
   );
-  const keeper = new T.Mesh(keeperGeo, keeperMat);
+  const keeper = new T.Mesh(keeperGeo, idPass ? black : keeperMat);
   keeper.scale.setScalar(1.35);
-  keeper.visible = !idPass;
 
   const beaconGeo = level.own(new T.ConeGeometry(0.95, 2.2, 6));
   const beaconMat = level.own(new T.MeshBasicMaterial({ color: 0xffe970 }));
-  const beacon = new T.Mesh(beaconGeo, beaconMat);
+  const beacon = new T.Mesh(beaconGeo, idPass ? black : beaconMat);
   beacon.rotation.x = Math.PI;
-  beacon.visible = !idPass;
 
   const raiderGeo = level.own(new T.OctahedronGeometry(1.8));
   const raiderMat = level.own(
     new T.MeshStandardMaterial({ color: 0xd9253b, emissive: 0x991224, emissiveIntensity: 1.5 }),
   );
-  const raider = new T.Mesh(raiderGeo, raiderMat);
+  const raider = new T.Mesh(raiderGeo, idPass ? black : raiderMat);
   raider.visible = false;
 
   level.add(keeper, beacon, raider);
@@ -319,7 +338,11 @@ game.levels.add('harbor', (level) => {
     return list;
   }
 
-  function pickVehicleByRay(targetNdcX: number, targetNdcY: number, list = syncPickProxy()): string | null {
+  function pickVehicleByRay(
+    targetNdcX: number,
+    targetNdcY: number,
+    list = syncPickProxy(),
+  ): string | null {
     camera.updateMatrixWorld(true);
     ndc.set(targetNdcX, targetNdcY);
     raycaster.setFromCamera(ndc, camera);
@@ -375,9 +398,9 @@ game.levels.add('harbor', (level) => {
   globalThis.addEventListener?.('pointerdown', onPointer);
   level.onLeave(() => globalThis.removeEventListener?.('pointerdown', onPointer));
 
-  const hud = new GamePanel(356, 58);
+  const hud = new GamePanel(310, 76);
   if (!idPass) {
-    level.mount(hud, { anchor: 'top-left', width: 356 / 640, margin: 0.025 });
+    level.mount(hud, { anchor: 'top-left', width: hud.width / 640, margin: 0.025 });
   }
   let hudKey = '';
 
@@ -401,8 +424,7 @@ game.levels.add('harbor', (level) => {
     const [fx, fz] = focusPos();
     city.grid.update([fx, fz]);
     landmarkStream?.update([fx, fz]);
-    waterfront.setBridgeClosed(s.bridgeClosed);
-    waterfront.setAllBlocked(s.allBlocked);
+    waterfront.setClosures(closed);
     waterfront.setLighthouseLit(s.ignited > 0 && s.hp > 0, tick / 60);
 
     camera.position.set(fx, 26, fz + 42);
@@ -410,7 +432,7 @@ game.levels.add('harbor', (level) => {
 
     keeper.position.set(s.x / 10, 0, s.z / 10 + 6);
     const tracked = vehicles.get(s.selectedKey);
-    if (tracked && !idPass) {
+    if (tracked) {
       beacon.visible = true;
       beacon.position.set(tracked.x, 3.6 + 0.35 * Math.sin(tick / 10), tracked.z);
     } else {
@@ -418,67 +440,72 @@ game.levels.add('harbor', (level) => {
     }
 
     const rx = activeRaiderX(tick);
-    raider.visible = !idPass && rx !== null && s.hp > 0;
+    raider.visible = rx !== null && s.hp > 0;
     if (raider.visible && rx !== null) {
       raider.position.set(rx, 2.6 + 0.5 * Math.sin(tick / 8), 8);
       raider.rotation.y = tick * 0.05;
     }
 
     if (idPass) {
-      // Populate exact current-frame matrices for occlusion ID-buffer counting (only observed near agents!)
-      const vList = vehicles.agents;
-      vehicleMesh.count = vList.length;
-      for (let i = 0; i < vList.length; i++) {
-        const a = vList[i];
-        idDummy.position.set(a.x, 0, a.z);
-        idDummy.rotation.set(0, a.yaw, 0);
-        idDummy.scale.set(1, 1, 1);
-        idDummy.updateMatrix();
-        vehicleMesh.setMatrixAt(i, idDummy.matrix);
-      }
-      vehicleMesh.instanceMatrix.needsUpdate = true;
-      const wList = walkers.agents;
-      walkerMesh.count = wList.length;
-      for (let i = 0; i < wList.length; i++) {
-        const a = wList[i];
-        idDummy.position.set(a.x, 0, a.z);
-        idDummy.rotation.set(0, a.yaw, 0);
-        idDummy.scale.set(1, 1, 1);
-        idDummy.updateMatrix();
-        walkerMesh.setMatrixAt(i, idDummy.matrix);
-      }
-      walkerMesh.instanceMatrix.needsUpdate = true;
+      // The unbound color pass consumes the same full Rust transforms as bind().
+      vehicles.sync(vehicleMesh);
+      walkers.sync(walkerMesh);
       return;
     }
-    const manifest = manifestByKey.get(s.selectedKey) ?? manifestForVehicle(0);
-    const stock = cargo.stock('lighthouse');
-    const status = s.ignited > 0 ? 'LIT' : stock > 0 ? 'ARRIVED' : s.allBlocked ? 'BLOCKED' : s.bridgeClosed ? 'DETOUR' : 'TRANSIT';
-    const l1 = `TIDE HARBOR 10K ${status} OIL ${stock}`;
-    const l2 = `${manifest.key.toUpperCase()} ${manifest.driver} ${manifest.cargo} TO ${manifest.destination}`;
-    const l3 = `PICK ${s.pickCount}  HP ${s.hp}  REROUTE ${vehicles.stats.rerouted}  GLB ${mountedLandmarks.size}`;
-    const nextKey = l1 + l2 + l3;
+    const { manifest: m, liveRoute: route, orderStatus: order } = selection();
+    const status = s.ignited ? 'LIT' : cargo.stock(LIGHTHOUSE.id) ? 'OIL IN' : 'GUARD';
+    const eta = route.blocked
+      ? 'BLOCKED'
+      : `${Math.ceil(route.remainingMeters!)}M  ETA ${Math.ceil(route.etaSec!)}S`;
+    const receipt = order.arrivedTick === null ? 'IN TRANSIT' : `SIGNED T${order.arrivedTick}`;
+    const routeLabel = tracked?.trips && tracked.trips % 2 ? 'RETURN' : 'VIA';
+    const action = s.diversionEdge >= 0 ? 'B OPEN' : route.nextClosure !== null ? 'B CLOSE' : '';
+    const lines = [
+      `HARBOR  HP${s.hp}  ${status}`,
+      `${m.key.toUpperCase()}  ${m.driver}  ${m.cargo}  ${m.orderId}`,
+      `${m.origin} ${m.originNode} > ${m.destination} ${m.destinationNode}`,
+      `${receipt}  STOCK ${order.destinationStock}  ${s.tracking ? 'TRACK' : 'FREE'}`,
+      `${eta}  ${routeLabel} ${route.routeNodes.join('-')}  ${action}`,
+    ];
+    const nextKey = lines.join('|');
     if (hudKey !== nextKey) {
       hudKey = nextKey;
-      hud.clear().rect(0, 0, 356, 58, 0x101929).rect(0, 0, 4, 58, s.ignited ? 0xffdf6e : 0xf28d35);
-      hud.text(l1, 10, 6, { color: 0xfff5e0, scale: 2 });
-      hud.text(l2, 10, 27, { color: 0xffc864, scale: 1 });
-      hud.text(l3, 10, 41, { color: 0x89c4e8, scale: 1 });
+      hud.clear().rect(0, 0, hud.width, hud.height, 0x101929).rect(0, 0, 4, hud.height, 0xf28d35);
+      hud.text(lines[0], 10, 6, { color: 0xfff5e0, scale: 2 });
+      lines.slice(1).forEach((line, i) =>
+        hud.text(line, 10, 26 + i * 12, {
+          color: i === 0 ? 0xffc864 : 0xa9d9ed,
+          scale: 1,
+        }),
+      );
     }
   }
 
   level.inspect('harbor', () => {
     const [fx, fz] = focusPos();
-    const manifest = manifestByKey.get(s.selectedKey) ?? manifestForVehicle(0);
+    const selected = selection();
+    const stocks = Object.fromEntries(HARBOR_SITES.map(({ id }) => [id, cargo.stock(id)]));
     return {
       tick: vehicles.stats.tick,
       totalAgents: TOTAL_AGENTS,
       focus: [fx, fz],
       state: { ...s },
-      selectedManifest: manifest,
-      selectedPose: vehicles.get(s.selectedKey) ?? null,
+      ...selected,
+      selectedManifest: selected.manifest,
+      closed,
+      visibleGates: waterfront.visibleGates(),
+      selectedCell: city.grid.cellAt(selected.selectedPose),
+      stocks,
+      ...(vehicles.stats.tick <= 1 && {
+        fleet: plans.map((plan) => ({
+          manifest: manifestForVehicle(plan),
+          goal: vehicles.get(plan.key)!.goal,
+          arrivedTick: cargo.arrival(plan.orderId) ?? null,
+        })),
+      }),
       heroTanker: vehicles.get(HERO_TANKER_KEY) ?? null,
-      arrival: cargo.arrival('lamp-oil') ?? null,
-      stock: cargo.stock('lighthouse'),
+      arrival: cargo.arrival(oilOrder) ?? null,
+      stock: cargo.stock(LIGHTHOUSE.id),
       violations: vehicles.stats.violations + walkers.stats.violations,
       rerouted: vehicles.stats.rerouted,
       city: city.inspect(),
@@ -511,16 +538,15 @@ game.levels.add('harbor', (level) => {
     }
 
     const [fx, fz] = focusPos();
-    const closures: number | number[] = s.allBlocked
-      ? [...ALL_EASTBOUND_BRIDGES]
-      : s.bridgeClosed
-        ? MAIN_BRIDGE_EDGE
-        : -1;
-
-    const obsSpanV = idPass ? 115 : 64;
-    const obsSpanW = idPass ? 115 : 54;
+    closed = closures();
+    if (input.pressed('divert')) {
+      s.diversionEdge = s.diversionEdge >= 0 ? -1 : (selection().liveRoute.nextClosure ?? -1);
+      closed = closures();
+    }
+    const obsSpanV = 64;
+    const obsSpanW = 54;
     const { tick } = vehicles.step(
-      closures,
+      closed,
       { minX: fx - obsSpanV, maxX: fx + obsSpanV, minZ: fz - obsSpanV, maxZ: fz + obsSpanV },
       null,
     );
@@ -530,8 +556,7 @@ game.levels.add('harbor', (level) => {
       null,
     );
 
-    const tanker = vehicles.get(HERO_TANKER_KEY);
-    if (tanker) cargo.observe(tick, 'lamp-oil', HERO_TANKER_KEY, tanker);
+    cargo.observeNetwork(vehicles);
 
     // Real 3D Raycaster vehicle selection
     if (input.pressed('pick')) {
@@ -548,7 +573,7 @@ game.levels.add('harbor', (level) => {
     }
 
     // East Lighthouse ignition — STRICTLY gated on real lamp-oil delivery arrival!
-    if (input.pressed('ignite') && cargo.stock('lighthouse') > 0 && s.ignited === 0 && s.hp > 0) {
+    if (input.pressed('ignite') && cargo.stock(LIGHTHOUSE.id) > 0 && s.ignited === 0 && s.hp > 0) {
       s.ignited = tick;
     }
 

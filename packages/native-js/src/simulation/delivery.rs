@@ -26,6 +26,25 @@ pub(super) fn create<'js>(
             },
         ),
     )?;
+    let fleet = handle.clone();
+    out.set(
+        "observeNetwork",
+        Func::from(
+            move |ctx: Ctx<'js>, network: rquickjs::Class<'js, super::NetworkHandle>| {
+                let source = network.try_borrow()?;
+                let batch = source.batch.borrow();
+                let world = batch
+                    .as_ref()
+                    .ok_or_else(|| super::network_disposed(&ctx))?;
+                fleet
+                    .borrow_mut()
+                    .as_mut()
+                    .ok_or_else(|| "Delivery ledger disposed".to_owned())
+                    .and_then(|ledger| ledger.observe_network(world))
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
     for (key, query) in [
         (
             "stock",
@@ -105,6 +124,38 @@ fn fixed_step_delivery_survives_recreation_and_rejects_disposed_handles() {
               accepted && rejected(()=>copy.assertAt(1)) &&
               !copy.observe(2,"p","c",9,0) && copy.stock("B")===5 && copy.arrival("p")===2
         "#).unwrap();
+        assert!(ok);
+    });
+}
+
+#[test]
+fn delivery_borrows_the_named_network_and_rejects_freed_handles() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        super::bind(&ctx.globals()).unwrap();
+        let ok = ctx
+            .eval::<bool, _>(
+                r#"
+            const sim = createSimulation();
+            const ledger = sim.createDelivery(JSON.stringify({
+                sites: [{id:'a',x:0,z:0,radius:2,stock:2},{id:'b',x:20,z:0,radius:2}],
+                orders: [{id:'load',carrier:'car',from:'a',to:'b',quantity:2}]
+            }), '');
+            const flow = sim.createNetwork(new Float64Array([0.5,1]), new Float64Array([0,0,20,0]),
+                new Float64Array([0,1]), new Float64Array([0,1,18,30,1]));
+            const rejected = (fn) => { try { fn(); return false; } catch { return true; } };
+            flow.identify(['car'], '');
+            const zero = rejected(() => ledger.observeNetwork(flow));
+            flow.step(-1, 100,100,110,110);
+            const first = ledger.observeNetwork(flow);
+            const again = ledger.observeNetwork(flow);
+            flow.free();
+            zero && first === 1 && again === 0 && ledger.arrival('load') === 1 &&
+              ledger.stock('b') === 2 && rejected(() => ledger.observeNetwork(flow))
+        "#,
+            )
+            .unwrap();
         assert!(ok);
     });
 }

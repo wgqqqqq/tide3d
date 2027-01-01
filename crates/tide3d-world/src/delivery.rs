@@ -210,20 +210,57 @@ impl Delivery {
         if self.plan.orders[i].carrier != carrier {
             return Err(format!("Wrong carrier for delivery order: {order}"));
         }
+        let sample = Sample { tick, x, z };
+        self.check_sample(i, sample)?;
+        Ok(self.commit(i, sample))
+    }
+
+    /// Observe every outstanding order at the named network's committed tick.
+    /// Check the entire batch first, so even a missing off-screen carrier cannot
+    /// leave half of a manifest credited. Slots and draw order are immaterial.
+    pub fn observe_fleet(&mut self, network: &Network) -> Result<usize, String> {
+        let tick = network.stats().tick;
+        if !(1..=MAX_SAFE).contains(&tick) || tick < self.tick {
+            return Err("Invalid or stale delivery tick".into());
+        }
+        let mut samples = Vec::new();
+        for (i, order) in self.plan.orders.iter().enumerate() {
+            if self.progress[i].arrived {
+                continue;
+            }
+            let [x, z] = network
+                .get(&order.carrier)
+                .ok_or_else(|| format!("Missing delivery carrier: {}", order.carrier))?
+                .position;
+            let sample = Sample { tick, x, z };
+            self.check_sample(i, sample)?;
+            samples.push((i, sample));
+        }
+        let mut receipts = 0;
+        for (i, sample) in samples {
+            receipts += usize::from(self.commit(i, sample));
+        }
+        Ok(receipts)
+    }
+
+    fn check_sample(&self, i: usize, sample: Sample) -> Result<(), String> {
+        let Sample { tick, x, z } = sample;
         if !(1..=MAX_SAFE).contains(&tick) || !x.is_finite() || !z.is_finite() {
             return Err("Invalid delivery tick or position".into());
         }
-        let sample = Sample { tick, x, z };
-        let state = &mut self.progress[i];
-        if state.last == Some(sample) {
-            return Ok(false);
-        }
-        if tick < self.tick || state.last.is_some_and(|s| s.tick == tick) {
+        let last = self.progress[i].last;
+        if last != Some(sample) && (tick < self.tick || last.is_some_and(|s| s.tick == tick)) {
             return Err("Stale or conflicting delivery observation".into());
         }
-        if state.arrived {
-            return Ok(false);
+        Ok(())
+    }
+
+    fn commit(&mut self, i: usize, sample: Sample) -> bool {
+        let state = &mut self.progress[i];
+        if state.arrived || state.last == Some(sample) {
+            return false;
         }
+        let Sample { tick, x, z } = sample;
         let destination = self.destinations[i];
         let accepted = self.plan.sites[destination].contains(x, z);
         if accepted {
@@ -233,7 +270,7 @@ impl Delivery {
         state.arrived = accepted;
         state.last = Some(sample);
         self.tick = tick;
-        Ok(accepted)
+        accepted
     }
 
     /// The caller resolves a persistent carrier ID to its current network

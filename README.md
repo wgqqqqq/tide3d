@@ -28,6 +28,8 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 ## Measure simulation and rendering separately
 
+[Tide Harbor](examples/tide-harbor/README.md) runs 480 named deliveries and 9,520 workers among 380 buildings. Pick a truck, change its route and follow the same order across a district unload and a saved game. Run `node tools/three/reference/beta2-flagship-harbor.mjs --logic` for the two simulations. Omit `--logic` to verify asset streaming and ten occlusion captures on Metal and Chrome WebGPU. [Results and limits](docs/beta-2.zh-CN.md).
+
 [Last Oil](examples/last-oil/README.md) is a three-minute harbor defense mission. Block both bridges, save while the tanker is waiting, and resume on the other shore. The [R54 report](docs/alpha-2-rendering-54.zh-CN.md) tracks 1,000 additional market workers across 10,800 frames on WebGPU and Metal, including a separate cross-process replay. It compares [explicit matrix copies and native instance bindings](packages/engine/NETWORK.md) at the same density. The SDK provides [asynchronous cell streaming](packages/engine/WORLD-PARTITION.md) and [versioned world checkpoints](packages/engine/WORLD-SAVE.md).
 
 The [R65 report](docs/alpha-2-rendering-65.zh-CN.md) compares native batch preparation, in-place instance updates and four WebGPU submission schedules. Updating the first and last of 4,096 instances removed a 278,528-byte CPU copy while preserving two GPU writes totaling 136 bytes. On an Apple M4, the Metal main camera took 0.478 ms per frame, up from 0.449 ms. Median headless throughput fell 3.1% on Metal and rose 0.2% on WebGPU. [Frame measurements](docs/rendering-65/frames.png) and [Last Oil replay results](docs/rendering-65/oil.json) are available for both hosts.
