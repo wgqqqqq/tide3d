@@ -28,16 +28,44 @@ for (const host of ['macos', 'web']) {
     assert.equal(row.lanes, 80);
     assert.equal(row.violations, 0);
     assert.ok(row.trips > 0 && row.receipts > 0 && row.receipts <= row.count);
-    if (row.count === 480) {
+    const { cycles, affected, affectedAt9000, unchangedSince9000 } = row.gridlock;
+    const ringLanes = new Set();
+    let ringMembers = 0;
+    for (const loop of cycles) {
+      assert.ok(loop.length >= 2);
+      for (const [i, lane] of loop.entries()) {
+        assert.equal(lane.to, loop[(i + 1) % loop.length].from);
+        assert.ok(lane.tailProgress >= 0 && lane.tailProgress < 2 * row.gap);
+        assert.ok(lane.count > 1 && lane.head !== lane.tail);
+        const key = lane.from + '>' + lane.to;
+        assert.ok(!ringLanes.has(key));
+        ringLanes.add(key);
+        ringMembers += lane.count;
+      }
+    }
+    assert.ok(ringMembers <= affected && affected <= row.count);
+    assert.equal(unchangedSince9000, affectedAt9000);
+    assert.ok(unchangedSince9000 <= row.stalled);
+    assert.equal(row.firstCycleSample !== null, cycles.length > 0);
+    if (row.longestStop >= 1800) assert.equal(affected, row.count);
+    if (row.count <= 640) {
       assert.equal(row.receipts, row.count);
       assert.equal(row.stalled, 0);
       assert.equal(row.longestStop, 0);
+      assert.equal(affected, 0);
       assert.ok(row.oil > 0);
     }
   }
   assert.ok(rows.detour480.oil > rows.direct480.oil);
   report.hosts[host] = rows;
-  console.table(rows);
+  console.table(
+    Object.entries(rows).map(([name, { gridlock, ...row }]) => ({
+      name,
+      ...row,
+      cycles: gridlock.cycles.length,
+      affected: gridlock.affected,
+    })),
+  );
 }
 assert.deepEqual(report.hosts.macos, report.hosts.web);
 await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
