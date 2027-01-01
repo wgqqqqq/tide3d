@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "canyon-basalt",
+      "path": "assets/canyon-basalt.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "tipple-steel",
+      "path": "assets/tipple-steel.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "west-tipple",
+      "path": "assets/west-tipple.glb",
+      "kind": "model",
+      "deps": ["canyon-basalt", "tipple-steel"]
+    },
+    {
+      "id": "smelter-brick",
+      "path": "assets/smelter-brick.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "east-smelter",
+      "path": "assets/east-smelter.glb",
+      "kind": "model",
+      "deps": ["canyon-basalt", "smelter-brick"]
+    }
+  ]
+}
