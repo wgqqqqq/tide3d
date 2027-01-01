@@ -28,7 +28,9 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 ## Measure simulation and rendering separately
 
-[Tide Harbor](examples/tide-harbor/README.md) runs 480 named deliveries and 9,520 workers among 380 buildings. Pick a truck, change its route and follow the same order across a district unload and a saved game. Run `node tools/three/reference/beta2-flagship-harbor.mjs --logic` for the two simulations. Omit `--logic` to verify asset streaming and ten occlusion captures on Metal and Chrome WebGPU. [Results and limits](docs/beta-2.zh-CN.md).
+[Tide Harbor](examples/tide-harbor/README.md) runs 480 named deliveries and 9,520 workers among 380 buildings. Pick a truck, divert it, and follow its delivery across districts and through a saved game. Repel raids and light the east lighthouse when the oil arrives. Play with `cargo tide play examples/tide-harbor/main.ts --platform desktop` or use the [touch controls](docs/beta-3.zh-CN.md) on mobile and Web.
+
+Run `node tools/three/reference/beta2-flagship-harbor.mjs --logic` for the [QuickJS and browser simulations](docs/beta-2.zh-CN.md). Omit `--logic` to verify streaming, ten occlusion captures and a 50-scan patrol on Metal and Chrome WebGPU. The [four-way benchmark and mobile runs](docs/beta-4.zh-CN.md) report simulation, submission and presentation separately.
 
 [Last Oil](examples/last-oil/README.md) is a three-minute harbor defense mission. Block both bridges, save while the tanker is waiting, and resume on the other shore. The [R54 report](docs/alpha-2-rendering-54.zh-CN.md) tracks 1,000 additional market workers across 10,800 frames on WebGPU and Metal, including a separate cross-process replay. It compares [explicit matrix copies and native instance bindings](packages/engine/NETWORK.md) at the same density. The SDK provides [asynchronous cell streaming](packages/engine/WORLD-PARTITION.md) and [versioned world checkpoints](packages/engine/WORLD-SAVE.md).
 
