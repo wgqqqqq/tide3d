@@ -5,7 +5,7 @@
 fn main() {}
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     desktop::run()
 }
 

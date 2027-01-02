@@ -56,7 +56,7 @@ jobs:
           path: |
             target/release/tide-agent.exe
             target/release/tide-view.exe
-      - name: Pin Microsoft WARP for the offscreen probe only
+      - name: Pin Microsoft WARP for GPU readbacks only
         run: |
           $warp = Join-Path $env:RUNNER_TEMP 'warp.zip'
           $out = Join-Path $env:RUNNER_TEMP 'warp'
@@ -67,7 +67,7 @@ jobs:
           $dll.VersionInfo
           "TIDE_CI_WARP_PATH=$($dll.FullName)" >> $env:GITHUB_ENV
       - name: Build the native player and replay host
-        run: cargo build --release --locked -p tide3d-js --bin tide-view --bin tide-agent
+        run: cargo build --release --locked -p tide3d-js --bin tide-view --bin tide-agent --example warp-view
       - name: Package the interactive desktop game
         run: node tools/three/native/game.mjs build examples/tide-harbor/main.ts --platform desktop
       - name: Verify the 1600-step mission and saved orders
@@ -85,7 +85,17 @@ jobs:
           foreach ($file in 'adapter.txt', 'window.txt') {
             if ((Get-Item "target/beta-4/desktop/$file").Length -eq 0) { throw "Missing $file" }
           }
-          & $probe -Present blit -OutputDirectory "$PWD/target/beta-4/desktop/blit"
+      - name: Exercise Win32 blits with the pinned WARP readback driver
+        timeout-minutes: 4
+        env:
+          TIDE_GPU_PROGRESS: '1'
+        run: |
+          $probe = @(Get-ChildItem target/games/tide-harbor-*/Test-Harbor.ps1)
+          if ($probe.Count -ne 1) { throw 'Expected one packaged game' }
+          $out = "$PWD/target/beta-4/desktop/blit"
+          & ($probe[0].FullName) -Present blit -Player "$PWD/target/release/examples/warp-view.exe" -OutputDirectory $out
+          $trace = Get-Content -Raw "$out/adapter.txt"
+          if ($trace -notmatch 'Microsoft Basic Render Driver' -or $trace -notmatch 'Graphics driver: 1\.0\.23\.') { throw 'Unexpected readback driver' }
       - name: Render seven offscreen frames and compare fog on and off
         timeout-minutes: 18
         if: "!cancelled() && steps.logic.outcome == 'success'"

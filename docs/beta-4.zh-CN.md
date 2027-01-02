@@ -39,6 +39,23 @@ node tools/three/reference/beta4-harbor-abcd.mjs --sweep
 
 渲染器各自决定剔除和批次。three.js r188 `src/renderers/WebGLRenderer.js` 在阴影前重置计数，Tide3D [scene.js](../packages/three/scene.js)统计主视图计划。第 540 步，四组可见场景均为 146 个网格、380,814 三角形，送绘行人 975 名。WebGL2 报 498,320，扣掉阴影 165,596 后主视图 332,724，Tide3D 主视图 352,724。第 735 步进入街景，提交全部 9,520 人，共 1,200,862 个场景三角形。绘制计数的差异保留在报告中。
 
+## Windows 桌面兼容性复验
+
+在仓库根目录运行以下命令。逻辑试验检查 1,600 步任务和存档。渲染试验每 20 步画一帧，从 80 帧中读回七张 640 × 400 的图。另行快进到第 820 步，固定镜头、输入和资源，仅将体积雾密度从 0.0022 降为 0，核对两次任务状态。RGB 平均绝对差须大于 4，且超过 10% 的像素至少一个通道相差大于 16。这个下限用于发现整幅雾效消失，跨后端对齐还需比较同一镜头的原始帧。
+
+```powershell
+npm ci --prefix tools/three/native
+$env:WGPU_BACKEND = 'dx12'
+node tools/three/reference/beta4-harbor-desktop.mjs logic
+node tools/three/reference/beta4-harbor-desktop.mjs render
+```
+
+换用 Vulkan 时先保存 `target/beta-4/desktop`，再改用 `$env:WGPU_BACKEND = 'vulkan'` 重跑。场景雾和反射从投影后的世界坐标重建透视深度，正交相机沿观察方向计算距离。
+
+Windows 播放器默认使用 FIFO 交换链。首次配置失败时，宿主在创建游戏前释放该设备，用新设备渲染并通过 Win32 回读提交窗口。设置 `TIDE_VIEW_PRESENT=surface` 可禁止回退，`blit` 可单独复验回读，`auto` 恢复默认。录制时 `TIDE_VIEW_SURFACE_REPLAY=1` 始终要求原生交换链。允许回读的窗口功能测试改用 `TIDE_VIEW_WINDOW_REPLAY=1`。回读记录标注 `presentation=win32-blit` 和 `surface=false`，不写交换链计时。它包含每帧同步拷贝，不能据此推断物理显示帧率或交换链性能。
+
+Windows CI 用系统适配器检查正式播放器的原生窗口，用固定版本的 Microsoft WARP 检查离屏和 Win32 回读。软件驱动只由测试构建加载。硬件测试包在设置驱动路径之前构建。
+
 ## 桌面实测
 
 Apple M4，10 逻辑核，24 GiB，macOS 27.2.1 arm64，Node 22.22.2，Chrome 159.0.8154.113，WebGL2 经 ANGLE Metal。每帧从运行游戏步开始计时。`step` 含玩法、HUD 和流送，CPU 到引擎提交返回，WebGL2 还含 fence 和 flush。队列时间含 CPU，分别等到 [WebGL2 fence 非阻塞轮询和 WebGPU completion](../tools/three/reference/harbor/trial.mjs)或 Metal 设备等待返回。逐帧串行等候，包含同步与事件循环开销，无法推断纯 GPU 执行时间、屏幕呈现或交互吞吐。

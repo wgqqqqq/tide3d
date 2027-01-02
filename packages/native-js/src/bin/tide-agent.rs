@@ -1,4 +1,8 @@
 //! Local IPC for the Agent CLI. Only execute trusted, packaged sources.
+#[cfg(windows)]
+#[path = "support/warp.rs"]
+mod warp;
+
 #[cfg(all(
     feature = "diagnostic-timestamps",
     not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
@@ -51,18 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let storage = (request["checkSave"] == true).then(|| dir.join("saves"));
         agent::simulate_with_host(&source, storage, asset_pack)?
     } else {
-        // Only the CI replay build opts into Microsoft's versioned WARP
-        // package. The ordinary player and its driver search are unchanged.
         #[cfg(windows)]
-        let _warp = if let Some(path) = option_env!("TIDE_CI_WARP_PATH") {
-            let file = std::path::Path::new(path);
-            assert!(file.is_absolute() && file.ends_with("d3d10warp.dll"));
-            // SAFETY: the trusted build pins the official package digest
-            // and machine architecture. Keep it loaded past device teardown.
-            Some(unsafe { libloading::Library::new(file)? })
-        } else {
-            None
-        };
+        let _warp = warp::load()?;
         let instance = tide3d_js::desktop_instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
         let gpu_enabled = cfg!(feature = "diagnostic-timestamps")

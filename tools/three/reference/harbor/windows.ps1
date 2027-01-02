@@ -3,6 +3,7 @@ param(
     [string]$Game = $PSScriptRoot,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'results'),
     [switch]$Qdc,
+    [string]$Player = (Join-Path $Game 'tide-view.exe'),
     [ValidateSet("auto", "surface", "blit")][string]$Present = "auto"
 )
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,7 @@ $stderr = Join-Path $OutputDirectory 'adapter.txt'
 $env:TIDE_VIEW_PRESENT = $Present
 $env:TIDE_VIEW_SIZE = '640x400'
 $env:TIDE_FRAME_LIMIT = '3'
-$player = Start-Process -FilePath (Join-Path $Game 'tide-view.exe') -WorkingDirectory $Game -ArgumentList '.\game.js' -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+$player = Start-Process -FilePath $Player -WorkingDirectory $Game -ArgumentList '.\game.js' -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
 $null = $player.Handle
 if (-not $player.WaitForExit(180000)) {
     $player.Kill()

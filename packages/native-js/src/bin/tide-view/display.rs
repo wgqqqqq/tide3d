@@ -103,6 +103,9 @@ impl Display {
         }))?;
         let info = adapter.get_info();
         eprintln!("Tide3D / {} / {:?}", info.name, info.backend);
+        if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+            eprintln!("Graphics driver: {}", info.driver);
+        }
         let lost = Arc::new(OnceLock::new());
         let signal = lost.clone();
         device.set_device_lost_callback(move |reason, message| {
