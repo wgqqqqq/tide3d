@@ -63,6 +63,12 @@ jobs:
             target/release/tide-view.exe
       - name: Test the native world
         run: cargo test --locked -p tide3d-world -p tide3d-win32 --lib
+      - name: Check the device lab with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          node --test tools/three/reference/harbor-windows.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & tools/three/reference/harbor/windows-lab/test.ps1
       - name: Pin Microsoft WARP for GPU readbacks only
         run: |
           $warp = Join-Path $env:RUNNER_TEMP 'warp.zip'

@@ -56,6 +56,8 @@ Windows 播放器通常使用 FIFO 交换链。自动模式在 Windows 服务会
 
 #### Windows Adreno Vulkan 最大化和还原
 
+[真机测试工具](harbor-windows-lab.zh-CN.md)提供本机回归、双版本快测、最多五版对照、完整回放和鼠标操作复验。
+
 旧版在最大化后曾间歇显示黑底彩条，期间设备没有报错。上次修复（`2f14184`）在每次变窗时等待已提交的 GPU 工作并重建 surface，避免传入旧交换链。高通交互会话 1163340 的 6 次任务变窗中，上一帧提交呈现到下一帧请求图像之间耗时 92–205 ms，放大时旧画面只覆盖新客户区左上角。
 
 [Win32 Vulkan WSI](https://docs.vulkan.org/spec/latest/chapters/VK_KHR_surface/wsi.html) 的交换链尺寸受客户区约束。winit 0.30.13 在 `windows/event_loop.rs:1397` 处理 WM_SIZE。wgpu-hal 30.0.2 在 `vulkan/swapchain/native.rs:186–228` 传递旧交换链，释放时在同文件第 389 行等待设备空闲。普通尺寸仍直接呈现到接收输入的主窗口。最大化使用一个[固定尺寸的子窗口](../packages/native-js/win32/src/drawable.rs)，保留主窗口最后一帧作为过渡背景。[这项兼容处理](../packages/native-js/src/bin/tide-view/adreno.rs)只用于 Windows Adreno Vulkan，沿用原设备、场景、FIFO 与渲染尺寸。无 RFC 偏离。

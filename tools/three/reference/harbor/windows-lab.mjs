@@ -1,0 +1,97 @@
+// A single manifest controls both the on-device runner and the offline audit.
+import assert from 'node:assert/strict';
+
+const normal = [96, 330, 420, 810];
+const mission = [...normal, 1010, 1450];
+
+export function plans(names) {
+  assert.ok(names.length >= 2 && names.length <= 5, 'Supply 2 to 5 players');
+  assert.equal(new Set(names).size, names.length, 'Repeated player');
+  for (const name of names)
+    assert.match(name, /^[a-z][a-z0-9-]{0,14}$/, 'Invalid player name');
+
+  const [a, b] = names;
+  const game = (player, at = normal, frames = 900, kind = 'timed') =>
+    ({ player, kind, frames, at });
+  const picture = (player) => game(player, [70, 180], 240, 'picture');
+  const replay = (player, kind) => game(player, mission, 1600, kind);
+  return {
+    quick: [game(a), game(b), picture(b)],
+    compare: [...names.map((name) => game(name)), ...names.map(picture)],
+    full: [
+      game(a), game(b),
+      game(b, [100, 410], 510), game(a, [100, 410], 510),
+      game(a, [90, 410], 510), game(b, [90, 410], 510),
+      game(b, [104, 410], 510), game(a, [104, 410], 510),
+      replay(a), game(b, []), replay(b), game(a, []), replay(b, 'picture'),
+    ],
+    manual: [game(b, [], 1800, 'manual')],
+  };
+}
+
+export function validatePlayer(data) {
+  assert.equal(data.toString('ascii', 0, 2), 'MZ', 'Expected PE executable');
+  const offset = data.readUInt32LE(60);
+  assert.equal(data.readUInt32LE(offset), 0x4550);
+  assert.equal(data.readUInt16LE(offset + 4), 0xaa64, 'Expected ARM64');
+  assert.ok(data.includes('TIDE_VIEW_RESIZE_AT'), 'Missing resize probe');
+}
+
+export function audit(manifest, summary) {
+  assert.equal(manifest.version, 1);
+  assert.deepEqual(manifest.plans, plans(manifest.players));
+  assert.ok(Object.hasOwn(manifest.plans, summary.mode), 'Unknown mode');
+  const jobs = manifest.plans[summary.mode];
+  assert.equal(summary.passed, true, 'Run failed');
+  assert.equal(summary.results.length, jobs.length);
+  assert.ok(summary.totalSeconds >= summary.timedSeconds && summary.timedSeconds > 0);
+  assert.equal(summary.arch, 'ARM64');
+  assert.match(summary.gpu, /Adreno/);
+  assert.equal(summary.desktop, '1920x1080');
+  assert.ok(summary.dpi > 0 && summary.driver && Number.isFinite(Date.parse(summary.start)));
+  if (summary.mode !== 'manual') assert.match(summary.extent, /^1920x(9[4-9]\d|10[0-2]\d)$/);
+  const hashes = manifest.players.map(p => manifest.files[p + '/tide-view.exe']);
+  assert.equal(new Set(hashes).size, hashes.length);
+  for (const key of ['game.js', 'mission.js', 'asset-manifest.json', 'PresentMon.exe'])
+    assert.match(manifest.files[key], /^[a-f0-9]{64}$/);
+  const ids = new Set();
+  for (const [i, job] of jobs.entries()) {
+    const r = summary.results[i];
+    assert.deepEqual(r.job, job);
+    assert.equal(r.passed, true);
+    assert.equal(r.exitCode, 0);
+    assert.ok(Number.isSafeInteger(r.pid) && r.pid > 0 && !ids.has(r.pid));
+    ids.add(r.pid);
+    assert.equal(r.hash, manifest.files[job.player + '/tide-view.exe']);
+    assert.match(r.hash, /^[a-f0-9]{64}$/);
+    if (job.kind === 'picture') {
+      assert.equal(r.samples.length, job.at.length / 2);
+      for (const s of r.samples)
+        assert.ok(s.count >= 2 && s.filledMs >= 0 && s.white === 0 && s.late === 0);
+    } else if (job.kind === 'timed') {
+      assert.equal(r.gaps.length, job.at.length);
+      for (const gap of r.gaps) assert.ok(Number.isFinite(gap) && gap > 0);
+      assert.ok(r.rows > job.frames * 0.92 && r.rows <= job.frames);
+      assert.ok(r.known >= r.rows * 0.95 && r.known <= r.rows);
+      assert.ok(Number.isFinite(r.displayRate) && r.displayRate > 0);
+    }
+  }
+}
+
+// Keep different desktop modes, workloads and drivers out of the same trend.
+export function trend(runs) {
+  return runs.flatMap(({ manifest, summary }) => {
+    audit(manifest, summary);
+    const key = [summary.os, summary.gpu, summary.driver, summary.desktop, summary.dpi,
+      summary.extent, manifest.files['game.js'], manifest.files['mission.js'],
+      manifest.files['asset-manifest.json'], manifest.files['PresentMon.exe']];
+    return summary.results.filter(r => r.job.kind === 'timed' && r.job.at.length).map(r => ({
+      run: summary.tag, time: summary.start, player: r.job.player, hash: r.hash,
+      group: [...key, r.job.frames, ...r.job.at].join('/'),
+      maximize: r.gaps.filter((_, i) => i % 2 === 0),
+      restore: r.gaps.filter((_, i) => i % 2 === 1),
+      displayRate: r.displayRate, missingRows: r.job.frames - r.rows,
+      missingDisplay: r.rows - r.known, peakMiB: r.peakMiB,
+    }));
+  }).sort((a, b) => a.time.localeCompare(b.time));
+}

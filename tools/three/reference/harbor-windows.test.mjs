@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
+
+function fixture() {
+  const players = ['base', 'next', 'third'];
+  const files = Object.fromEntries(players.map((p, i) => [p + '/tide-view.exe', String(i).repeat(64)]));
+  for (const key of ['game.js', 'mission.js', 'asset-manifest.json', 'PresentMon.exe'])
+    files[key] = 'a'.repeat(64);
+  const manifest = { version: 1, players, files, plans: plans(players) };
+  const summary = {
+    tag: 'lab-test', mode: 'quick', passed: true, timedSeconds: 65, totalSeconds: 80,
+    arch: 'ARM64', gpu: 'Adreno', extent: '1920x991', start: '2027-01-01',
+    desktop: '1920x1080', dpi: 120, driver: '32.0.157.0',
+    results: manifest.plans.quick.map((job, i) => ({
+      job: structuredClone(job), hash: files[job.player + '/tide-view.exe'], passed: true,
+      pid: i + 1, rows: 895, known: 890, gaps: [215, 310, 185, 187],
+      exitCode: 0, displayRate: 34,
+      samples: [{ count: 10, filledMs: 115, black: 1, white: 0, late: 0 }],
+    })),
+  };
+  return { manifest, summary };
+}
+
+test('quick and compare keep capture out of timed jobs', () => {
+  const { quick, compare, full } = plans(['base', 'next', 'third']);
+  assert.deepEqual(quick.slice(0, 2), full.slice(0, 2));
+  assert.deepEqual(compare.map(x => x.kind), ['timed', 'timed', 'timed', 'picture', 'picture', 'picture']);
+  assert.equal(quick[2].kind, 'picture');
+  assert.equal(full.length, 13);
+  for (const p of ['base', 'next']) {
+    const cases = full.filter(x => x.kind === 'timed' && x.player === p);
+    assert.equal(cases.reduce((n, x) => n + x.frames, 0), 4930);
+    assert.equal(cases.reduce((n, x) => n + x.at.length, 0), 16);
+  }
+});
+
+test('reject unknown, incomplete, aliased or empty runs', () => {
+  for (const names of [[], ['x'], ['x', 'x'], ['a','b','c','d','e','f'], ['base', '../path']])
+    assert.throws(() => plans(names));
+  for (const change of [
+    x => x.mode = 'typo', x => x.results.length = 0, x => x.results.pop(),
+    x => x.passed = false, x => x.results[1].pid = 1, x => x.results[1].job.at.pop(),
+    x => x.results[1].hash = '0'.repeat(64), x => x.results[0].known = 0,
+    x => x.results[0].gaps[1] = NaN, x => x.results[2].samples = [],
+    x => x.results[2].samples[0].late = 1, x => x.results[0].exitCode = 1,
+  ]) {
+    const run = fixture();
+    change(run.summary);
+    assert.throws(() => trend([run]));
+  }
+});
+
+test('trend separates different desktop extents and excludes pictures', () => {
+  const a = fixture(), b = fixture();
+  b.summary.extent = '1920x974';
+  const rows = trend([a, b]);
+  assert.equal(rows.length, 4);
+  assert.notEqual(rows[0].group, rows[2].group);
+  assert.deepEqual(rows[0].maximize, [215, 185]);
+  assert.deepEqual(rows[0].restore, [310, 187]);
+  assert.equal(rows[0].missingDisplay, 5);
+});
+
+test('reject x64 and ARM64 without native resize support', () => {
+  const buf = Buffer.alloc(150);
+  buf.write('MZ');
+  buf.writeUInt32LE(80, 60);
+  buf.write('PE', 80);
+  buf.writeUInt16LE(0x8664, 84);
+  assert.throws(() => validatePlayer(buf), /ARM64/);
+  buf.writeUInt16LE(0xaa64, 84);
+  assert.throws(() => validatePlayer(buf), /resize/);
+  buf.write('TIDE_VIEW_RESIZE_AT', 100);
+  validatePlayer(buf);
+});

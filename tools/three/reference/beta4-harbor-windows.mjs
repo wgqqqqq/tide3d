@@ -1,0 +1,102 @@
+// Run from the repository root. No cloud credentials or uploads.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
+import { levels, trial } from './harbor/mission.mjs';
+
+const source = 'tools/three/reference/harbor/windows-lab';
+const entry = 'examples/tide-harbor/main.ts';
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const json = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+const [mode, ...args] = process.argv.slice(2);
+
+async function pack(output, monitor, ...inputs) {
+  const players = inputs.map(x => x.split('=')[0]);
+  const manifest = { version: 1, players, plans: plans(players), files: {} };
+  const zip = resolve(output);
+  assert.match(zip, /\.zip$/i);
+  await mkdir(dirname(zip), { recursive: true });
+  const folder = await mkdtemp(join(dirname(zip), 'lab-'));
+  try {
+    const save = (file, data) => writeFile(join(folder, file), data);
+    const pm = await readFile(join(monitor, 'PresentMon.exe'));
+    // Intel PresentMon 2.6.1 x64 console, running alongside native ARM64 players.
+    assert.equal(sha(pm), '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a');
+    await save('PresentMon.exe', pm);
+    await copyFile(join(monitor, 'PresentMon-LICENSE.txt'), join(folder, 'PresentMon-LICENSE.txt'));
+    const hashes = new Set();
+    for (const [i, player] of players.entries()) {
+      assert.ok(inputs[i].startsWith(player + '=') && !/^(con|prn|aux|nul|lpt\d|com\d|assets)$/.test(player));
+      const exe = await readFile(inputs[i].slice(player.length + 1));
+      validatePlayer(exe);
+      assert.ok(!hashes.has(sha(exe)), 'Repeated executable');
+      hashes.add(sha(exe));
+      await mkdir(join(folder, player));
+      await save(join(player, 'tide-view.exe'), exe);
+    }
+    const { bundleGame } = await import('../native/game-bundle.mjs');
+    const { stageAssetPack } = await import('../native/asset-pack.mjs');
+    const { build } = await import('../../agent/host.mjs');
+    const { bundle, license } = await bundleGame(entry);
+    const credits = await readFile(join(dirname(entry), 'CREDITS.md'), 'utf8');
+    await save('THREE-LICENSE.txt', license + '\n\n' + credits);
+    await save('game.js', bundle);
+    const assets = await stageAssetPack(entry, folder);
+    assert.equal(assets.manifest.entries.length, 5);
+    const config = { ...trial(false), levelTicks: levels };
+    const tail = await readFile(join(source, 'mission.js'), 'utf8');
+    await save('mission.js', 'globalThis.__tideConfig=' + JSON.stringify(config) + ';\n' +
+      (await build(entry)).bundle.toString('utf8') + '\n' + tail);
+    for (const name of ['go.cmd', 'run.ps1', 'measure.ps1', 'window.cs']) {
+      const text = await readFile(join(source, name), 'utf8');
+      assert.match(text, /^[\x00-\x7f]+$/); // Windows PowerShell 5.1, no locale dependence.
+      await save(name, text.replace(/\r?\n/g, '\r\n'));
+    }
+    for (const name of await readdir(folder, { recursive: true, withFileTypes: true })) {
+      if (!name.isFile()) continue;
+      const path = join(name.parentPath, name.name);
+      manifest.files[path.slice(folder.length + 1).replaceAll('\\', '/')] = sha(await readFile(path));
+    }
+    await save('manifest.json', JSON.stringify(manifest, null, 2));
+    // Always build an empty archive so a previous candidate cannot leak in.
+    const temp = folder + '.zip';
+    try {
+      if (process.platform === 'win32')
+        execFileSync('tar.exe', ['-a', '-cf', temp, ...Object.keys(manifest.files), 'manifest.json'], { cwd: folder });
+      else execFileSync('zip', ['-q', '-X', temp, ...Object.keys(manifest.files), 'manifest.json'], { cwd: folder });
+      await copyFile(temp, zip);
+      await copyFile(join(folder, 'manifest.json'), zip + '.json');
+      console.log(zip, sha(await readFile(zip)), players);
+    } finally { await rm(temp, { force: true }); }
+  } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
+if (mode === 'local' && !args.length) {
+  const start = performance.now();
+  function run(bin, ...flags) {
+    execFileSync(bin, flags, { stdio: 'inherit', env: { ...process.env, RUSTUP_TOOLCHAIN: 'stable' } });
+  }
+  run('cargo', 'test', '--locked', '-p', 'tide3d-js', '--bin', 'tide-view');
+  run(process.execPath, '--test', 'tools/three/reference/harbor-windows.test.mjs');
+  run(process.execPath, 'tools/three/reference/beta4-harbor-desktop.mjs', 'logic');
+  run(process.execPath, 'tools/three/reference/beta4-harbor-desktop.mjs', 'render');
+  console.log('Local seconds', ((performance.now() - start) / 1000).toFixed(2));
+} else if (mode === 'pack' && args.length >= 4) {
+  await pack(...args);
+} else if (mode === 'report' && args.length) {
+  const seen = new Set();
+  const runs = [];
+  for (const dir of args) {
+    const manifest = await json(join(dir, 'manifest.json'));
+    const summary = await json(join(dir, 'summary.json'));
+    assert.ok(!seen.has(summary.tag), 'Duplicate run');
+    seen.add(summary.tag);
+    runs.push({ manifest, summary });
+  }
+  console.log(JSON.stringify(trend(runs), null, 2));
+} else {
+  throw Error('Expected local | pack OUT.zip MONITOR_DIR base=EXE next=EXE [other=EXE ...] | report RUN_DIR ...');
+}
