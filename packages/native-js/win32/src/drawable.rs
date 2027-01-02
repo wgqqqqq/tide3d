@@ -176,27 +176,37 @@ impl<W> Drop for Drawable<W> {
 mod tests {
     use super::*;
     use windows_sys::Win32::{
-        Foundation::RECT,
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::ClientToScreen,
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
             GWL_STYLE, GetClientRect, GetWindowLongW, HTCAPTION, IsWindow, IsZoomed, SW_MAXIMIZE,
-            SWP_NOZORDER, SendMessageW, SetWindowPos, WM_NCLBUTTONDBLCLK, WS_OVERLAPPEDWINDOW,
-            WS_POPUP, WS_VISIBLE,
+            SWP_NOZORDER, SendMessageW, SetWindowPos, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+            WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
         },
     };
 
     fn test_parent(style: u32) -> Arc<Drawable<()>> {
-        // SAFETY: create a hidden test parent with the system STATIC class on
-        // this thread. Drawable owns its lifetime just as it owns the children.
+        // SAFETY: use a regular DefWindowProc top-level window, not a STATIC
+        // control, so hit testing and caption handling use the native frame.
         let (instance, hwnd) = unsafe {
             let instance = GetModuleHandleW(null_mut());
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: instance,
+                lpszClassName: windows_sys::core::w!("Tide3D.TestParent"),
+                ..Default::default()
+            };
+            if RegisterClassW(&class) == 0 {
+                assert_eq!(GetLastError(), ERROR_CLASS_ALREADY_EXISTS);
+            }
             let hwnd = CreateWindowExW(
                 0,
-                windows_sys::core::w!("STATIC"),
+                class.lpszClassName,
                 null_mut(),
                 style,
-                0,
-                0,
+                64,
+                64,
                 800,
                 600,
                 null_mut(),
@@ -223,12 +233,22 @@ mod tests {
         // SAFETY: same-thread test window. DefWindowProc handles the caption
         // hit and sends the system command, without synthesizing user input.
         unsafe {
-            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION as usize, 0);
+            let double_click = || {
+                // DefWindowProc also checks the screen point. Compute it
+                // afresh for the normal and maximized non-client regions.
+                let mut pt = POINT { x: 160, y: -12 };
+                assert_ne!(ClientToScreen(hwnd, &mut pt), 0);
+                let xy = ((pt.y as u16 as isize) << 16) | pt.x as u16 as isize;
+                let hit = SendMessageW(hwnd, WM_NCHITTEST, 0, xy);
+                assert_eq!(hit as u32, HTCAPTION);
+                SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, hit as usize, xy);
+            };
+            double_click();
             assert_eq!(IsZoomed(hwnd), 0);
             assert!(hook.take());
             ShowWindow(hwnd, SW_MAXIMIZE);
             assert_ne!(IsZoomed(hwnd), 0);
-            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION as usize, 0);
+            double_click();
             assert_eq!(IsZoomed(hwnd), 0);
             assert!(!hook.take());
         }
