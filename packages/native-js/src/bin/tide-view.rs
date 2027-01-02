@@ -14,6 +14,10 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod display;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+#[path = "tide-view/resize_probe.rs"]
+mod resize_probe;
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod desktop {
     use super::display::Display;
     use std::{
@@ -95,6 +99,7 @@ mod desktop {
     struct View {
         window: Arc<Window>,
         display: Display,
+        resize_probe: Option<super::resize_probe::ResizeProbe>,
         size: (u32, u32),
         scene: Option<NativeScene>,
         start: Instant,
@@ -116,7 +121,10 @@ mod desktop {
     }
 
     impl View {
-        fn open(window: Arc<Window>) -> Result<Self> {
+        fn open(window: Arc<Window>, limit: Option<u32>) -> Result<Self> {
+            let resize_probe = env::var_os("TIDE_VIEW_RESIZE_AT")
+                .map(|steps| super::resize_probe::ResizeProbe::new(&steps.to_string_lossy(), limit))
+                .transpose()?;
             let record = env::var_os("TIDE_VIEW_RECORD").map(PathBuf::from);
             if let Some(dir) = &record {
                 fs::create_dir_all(dir)?;
@@ -132,6 +140,7 @@ mod desktop {
             Ok(Self {
                 window,
                 display,
+                resize_probe,
                 size,
                 scene: None,
                 start: Instant::now(),
@@ -168,6 +177,12 @@ mod desktop {
             }
             self.display.check_device()?;
             if size != self.size {
+                if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+                    eprintln!(
+                        "Window drawable: {}x{} -> {}x{}",
+                        self.size.0, self.size.1, size.0, size.1
+                    );
+                }
                 self.display.resize(size)?;
                 self.size = size;
                 self.offscreen = None;
@@ -381,6 +396,9 @@ mod desktop {
             self.display.check_device()?;
             if let Some(n) = remaining {
                 *n -= 1;
+                if let Some(probe) = &mut self.resize_probe {
+                    probe.after_frame(&self.window, size, *n)?;
+                }
                 if *n == 0 {
                     self.display
                         .device
@@ -440,8 +458,9 @@ mod desktop {
             } else {
                 attrs
             };
-            let open =
-                || -> Result<View> { View::open(Arc::new(event_loop.create_window(attrs)?)) };
+            let open = || -> Result<View> {
+                View::open(Arc::new(event_loop.create_window(attrs)?), self.remaining)
+            };
             match open() {
                 Ok(view) => self.view = Some(view),
                 Err(e) => {
