@@ -90,3 +90,28 @@ test('reject x64 and ARM64 without native resize support', () => {
   buf.write('TIDE_VIEW_RESIZE_AT', 100);
   validatePlayer(buf);
 });
+
+test('measure each policy in both orders and select a finalist for the full plan', () => {
+  const names = ['current', 'mid', 'small', 'large', 'old'];
+  const policies = { mid: 'ready', small: 'lean', large: 'deep' };
+  const modes = plans(names, policies);
+  assert.deepEqual(modes.race.map(j => j.player), [...names, ...[...names].reverse()]);
+  assert.ok(modes.race.every(j => j.kind === 'timed' && j.frames === 1600 && j.at.length === 6));
+  assert.deepEqual(modes.full4.map(j => j.player), modes.full.map(j => j.player === 'mid' ? 'large' : j.player));
+  assert.equal(modes.manual3[0].policy, 'lean');
+  assert.equal(modes.manual5[0].policy, undefined);
+  assert.throws(() => plans(names, { mid: 'typo' }));
+  assert.throws(() => plans(names, { unknown: 'ready' }));
+  const { manifest, summary } = fixture();
+  manifest.version = 2;
+  manifest.policies = { base: 'ready', next: 'deep' };
+  manifest.plans = plans(manifest.players, manifest.policies);
+  manifest.files['next/tide-view.exe'] = manifest.files['base/tide-view.exe'];
+  for (const [i, r] of summary.results.entries()) {
+    r.job = structuredClone(manifest.plans.quick[i]);
+    r.hash = manifest.files[r.job.player + '/tide-view.exe'];
+  }
+  assert.deepEqual(trend([{ manifest, summary }]).map(r => r.policy), ['ready', 'deep']);
+  summary.results[1].job.policy = 'lean';
+  assert.throws(() => trend([{ manifest, summary }]));
+});

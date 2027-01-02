@@ -14,8 +14,11 @@ const json = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\
 const [mode, ...args] = process.argv.slice(2);
 
 async function pack(output, monitor, ...inputs) {
-  const players = inputs.map(x => x.split('=')[0]);
-  const manifest = { version: 1, players, plans: plans(players), files: {} };
+  const labels = inputs.map(x => x.split('=')[0]);
+  const players = labels.map(x => x.split('@')[0]);
+  const policies = labels.some(x => x.includes('@')) ? Object.fromEntries(
+    labels.filter(x => x.includes('@')).map(x => x.split('@'))) : undefined;
+  const manifest = { version: policies ? 2 : 1, players, policies, plans: plans(players, policies), files: {} };
   const zip = resolve(output);
   assert.match(zip, /\.zip$/i);
   await mkdir(dirname(zip), { recursive: true });
@@ -29,11 +32,15 @@ async function pack(output, monitor, ...inputs) {
     await copyFile(join(monitor, 'PresentMon-LICENSE.txt'), join(folder, 'PresentMon-LICENSE.txt'));
     const hashes = new Set();
     for (const [i, player] of players.entries()) {
-      assert.ok(inputs[i].startsWith(player + '=') && !/^(con|prn|aux|nul|lpt\d|com\d|assets)$/.test(player));
-      const exe = await readFile(inputs[i].slice(player.length + 1));
+      const policy = Object.hasOwn(policies ?? {}, player) ? policies[player] : undefined;
+      const label = player + (policy ? '@' + policy : '');
+      assert.ok(inputs[i].startsWith(label + '=') && !/^(con|prn|aux|nul|lpt\d|com\d|assets)$/.test(player));
+      const exe = await readFile(inputs[i].slice(label.length + 1));
       validatePlayer(exe);
-      assert.ok(!hashes.has(sha(exe)), 'Repeated executable');
-      hashes.add(sha(exe));
+      if (policy) assert.ok(exe.includes('TIDE_ADRENO_RESIZE'), 'Missing resize policies');
+      const id = sha(exe) + '/' + (policy ?? 'ready');
+      assert.ok(!hashes.has(id), 'Repeated executable and policy');
+      hashes.add(id);
       await mkdir(join(folder, player));
       await save(join(player, 'tide-view.exe'), exe);
     }
@@ -82,6 +89,15 @@ async function checkFiles({ dir, summary }) {
     assert.equal(r.name, name);
     const folder = join(dir, name);
     assert.deepEqual(await json(join(folder, 'result.json')), r);
+    if (r.job.policy) {
+      const log = await readFile(join(folder, 'adapter.txt'), 'utf8');
+      assert.ok(log.split(/\r?\n/).includes('Adreno resize policy: ' + r.job.policy));
+      if (r.job.at.length) {
+        const applied = [...log.matchAll(/Adreno maximize applied: (\d+x\d+) after [\d.]+ ms/g)];
+        assert.equal(applied.length, r.job.at.length / 2);
+        assert.ok(applied.every(hit => hit[1] === summary.extent));
+      }
+    }
     if (r.job.kind === 'timed') {
       auditTrace(await readFile(join(folder, 'present.csv'), 'utf8'), r);
     } else if (r.job.kind === 'picture') {

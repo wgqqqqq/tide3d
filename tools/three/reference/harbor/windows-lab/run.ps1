@@ -1,6 +1,6 @@
 # Run inside an interactive QDC Windows ARM64 desktop, not in session 0.
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('quick','compare','full','manual')][string]$Mode='quick')
+param([Parameter(Position=0)][ValidatePattern('^(quick|compare|race|full[345]?|manual[345]?)$')][string]$Mode='quick')
 $ErrorActionPreference = 'Stop'
 $Mode = $Mode.ToLowerInvariant()
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -9,7 +9,7 @@ Set-Location $PSScriptRoot
 . .\measure.ps1
 $manifest = Get-Content -Raw .\manifest.json | ConvertFrom-Json
 $jobs = @($manifest.plans.$Mode)
-if ($manifest.version -ne 1 -or !$jobs.Count -or !$jobs[0].player) { throw 'Empty or invalid test plan' }
+if ($manifest.version -notin 1,2 -or !$jobs.Count -or !$jobs[0].player) { throw 'Empty or invalid test plan' }
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 if (!$session -or ![Environment]::UserInteractive -or $env:PROCESSOR_ARCHITECTURE -ne 'ARM64') {
     throw 'Expected an interactive Windows ARM64 desktop'
@@ -58,6 +58,7 @@ function Show-LabResults($Title) {
 function Invoke-LabJob($Job, $Meta, $Dir) {
     $trace = "$tag-$($Meta.name)"
     $env:TIDE_SAVE_DIR=Join-Path $Dir 'save'
+    $env:TIDE_ADRENO_RESIZE=$Job.policy
     $env:TIDE_FRAME_LIMIT=$Job.frames
     $env:TIDE_VIEW_RESIZE_AT=if ($Job.at.Count) { $Job.at -join ',' } else { $null }
     $env:TIDE_VIEW_RECORD=$null
@@ -112,6 +113,13 @@ function Invoke-LabJob($Job, $Meta, $Dir) {
     $log=Get-Content -Raw "$Dir\adapter.txt"
     $text=Get-Content -Raw "$Dir\summary.txt"
     $extent=Test-LabWindow $log $text $Job
+    if ($Job.policy) {
+        if (!$log.Contains("Adreno resize policy: $($Job.policy)")) { throw 'Wrong resize policy' }
+        $applied=[regex]::Matches($log,'Adreno maximize applied: (\d+x\d+) after ([\d.]+) ms')
+        if ($Job.at.Count -and ($applied.Count -ne $Job.at.Count/2 -or
+            @($applied | Where-Object { $_.Groups[1].Value -ne $extent }).Count)) { throw 'Unconfirmed native maximize' }
+        $Meta.maximizeMs=@($applied | ForEach-Object { [double]$_.Groups[2].Value })
+    }
     if ($extent) {
         if ($report.extent -and $report.extent -ne $extent) { throw 'Client extent changed across runs' }
         $report.extent=$extent

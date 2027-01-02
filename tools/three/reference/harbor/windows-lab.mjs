@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const normal = [96, 330, 420, 810];
 const mission = [...normal, 1010, 1450];
 
-export function plans(names) {
+export function plans(names, policies) {
   assert.ok(names.length >= 2 && names.length <= 5, 'Supply 2 to 5 players');
   assert.equal(new Set(names).size, names.length, 'Repeated player');
   for (const name of names)
@@ -15,7 +15,7 @@ export function plans(names) {
     ({ player, kind, frames, at });
   const picture = (player) => game(player, [70, 180], 240, 'picture');
   const replay = (player, kind) => game(player, mission, 1600, kind);
-  return {
+  const modes = {
     quick: [game(a), game(b), picture(b)],
     compare: [...names.map((name) => game(name)), ...names.map(picture)],
     full: [
@@ -27,6 +27,23 @@ export function plans(names) {
     ],
     manual: [game(b, [], 1800, 'manual')],
   };
+  if (policies) {
+    assert.ok(Object.keys(policies).length);
+    for (const [player, policy] of Object.entries(policies)) {
+      assert.ok(names.includes(player) && ['lean', 'ready', 'deep'].includes(policy));
+    }
+    // Run in reverse as well so the same player isn't consistently colder.
+    modes.race = [...names, ...[...names].reverse()].map(p => replay(p, 'timed'));
+    for (const [i, player] of names.entries()) {
+      if (i < 2) continue;
+      const pair = plans([a, player]);
+      for (const mode of ['full', 'manual']) modes[mode + (i + 1)] = pair[mode];
+    }
+    for (const jobs of Object.values(modes))
+      for (const job of jobs)
+        if (Object.hasOwn(policies, job.player)) job.policy = policies[job.player];
+  }
+  return modes;
 }
 
 export function validatePlayer(data) {
@@ -81,8 +98,8 @@ export function auditTrace(csv, result) {
 }
 
 export function audit(manifest, summary) {
-  assert.equal(manifest.version, 1);
-  assert.deepEqual(manifest.plans, plans(manifest.players));
+  assert.equal(manifest.version, manifest.policies ? 2 : 1);
+  assert.deepEqual(manifest.plans, plans(manifest.players, manifest.policies));
   assert.ok(Object.hasOwn(manifest.plans, summary.mode), 'Unknown mode');
   const jobs = manifest.plans[summary.mode];
   assert.equal(summary.passed, true, 'Run failed');
@@ -92,8 +109,9 @@ export function audit(manifest, summary) {
   assert.match(summary.gpu, /Adreno/);
   assert.equal(summary.desktop, '1920x1080');
   assert.ok(summary.os && summary.dpi > 0 && summary.driver && Number.isFinite(Date.parse(summary.start)));
-  if (summary.mode !== 'manual') assert.match(summary.extent, /^1920x(9[4-9]\d|10[0-2]\d)$/);
-  const hashes = manifest.players.map(p => manifest.files[p + '/tide-view.exe']);
+  if (jobs[0].kind !== 'manual') assert.match(summary.extent, /^1920x(9[4-9]\d|10[0-2]\d)$/);
+  const hashes = manifest.players.map(p => manifest.files[p + '/tide-view.exe'] + '/' +
+    (manifest.policies?.[p] ?? 'ready'));
   assert.equal(new Set(hashes).size, hashes.length);
   for (const key of ['game.js', 'mission.js', 'asset-manifest.json', 'PresentMon.exe'])
     assert.match(manifest.files[key], /^[a-f0-9]{64}$/);
@@ -130,6 +148,7 @@ export function trend(runs) {
       manifest.files['asset-manifest.json'], manifest.files['PresentMon.exe']];
     return summary.results.filter(r => r.job.kind === 'timed' && r.job.at.length).map(r => ({
       run: summary.tag, time: summary.start, player: r.job.player, hash: r.hash,
+      policy: r.job.policy,
       group: [...key, r.job.frames, ...r.job.at].join('/'),
       maximize: r.gaps.filter((_, i) => i % 2 === 0),
       restore: r.gaps.filter((_, i) => i % 2 === 1),
