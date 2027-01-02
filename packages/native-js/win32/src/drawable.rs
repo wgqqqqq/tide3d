@@ -215,7 +215,7 @@ mod tests {
         let small = Drawable::new(parent.clone(), (800, 600)).unwrap();
         // Opted-in title-bar commands schedule one redraw. Another window
         // operation must cancel a pending request instead of fighting it.
-        let hook = crate::MaximizeHook::install(parent.as_ref()).unwrap();
+        let hook = crate::MaximizeHook::install(parent.clone()).unwrap();
         parent.show().unwrap();
         assert!(crate::request_maximize(parent.as_ref()));
         assert!(hook.take());

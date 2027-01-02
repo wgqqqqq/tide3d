@@ -11,7 +11,7 @@ use tide3d_win32::{Drawable, MaximizeHook};
 use winit::window::Window;
 
 pub(super) struct Maximized {
-    hook: Option<MaximizeHook>,
+    hook: Option<MaximizeHook<Window>>,
     surface: gpu::Surface<'static>,
     child: Arc<Drawable<Window>>,
     size: (u32, u32),
@@ -36,7 +36,7 @@ impl Maximized {
             eprintln!("Prepared Adreno drawable: {}x{}", size.0, size.1);
         }
         Ok(Self {
-            hook: MaximizeHook::install(window.as_ref()),
+            hook: MaximizeHook::install(window.clone()),
             surface,
             child,
             size,
