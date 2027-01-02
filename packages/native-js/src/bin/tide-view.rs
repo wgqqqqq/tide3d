@@ -10,7 +10,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+#[path = "tide-view/display.rs"]
+mod display;
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod desktop {
+    use super::display::Display;
     use std::{
         env, fs,
         path::{Path, PathBuf},
@@ -89,10 +94,8 @@ mod desktop {
 
     struct View {
         window: Arc<Window>,
-        surface: gpu::Surface<'static>,
-        config: gpu::SurfaceConfiguration,
-        device: gpu::Device,
-        queue: gpu::Queue,
+        display: Display,
+        size: (u32, u32),
         scene: Option<NativeScene>,
         start: Instant,
         pointer: Option<(f64, f64)>,
@@ -100,8 +103,8 @@ mod desktop {
         dragging: bool,
         record: Option<PathBuf>,
         hidden: bool,
-        surface_replay: bool,
-        // Desktop capture only. A covered Metal window has no drawable.
+        replay: bool,
+        // Covered captures and Win32 blits render to a readable GPU target.
         offscreen: Option<gpu::Texture>,
         pending_offscreen: OffscreenFrames,
         next_draw: Option<Instant>,
@@ -114,74 +117,28 @@ mod desktop {
 
     impl View {
         fn open(window: Arc<Window>) -> Result<Self> {
-            let instance = tide3d_js::desktop_instance();
-            let surface = instance.create_surface(window.clone())?;
-            let adapter =
-                pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
-                    compatible_surface: Some(&surface),
-                    ..Default::default()
-                }))?;
-            let mut config = surface
-                .get_default_config(&adapter, 1, 1)
-                .ok_or("No surface configuration")?;
             let record = env::var_os("TIDE_VIEW_RECORD").map(PathBuf::from);
             if let Some(dir) = &record {
-                if !surface
-                    .get_capabilities(&adapter)
-                    .usages
-                    .contains(gpu::TextureUsages::COPY_SRC)
-                {
-                    return Err("This surface cannot capture presented frames".into());
-                }
                 fs::create_dir_all(dir)?;
-                config.usage |= gpu::TextureUsages::COPY_SRC;
             }
-            config.format = surface
-                .get_capabilities(&adapter)
-                .formats
-                .into_iter()
-                .find(|f| {
-                    matches!(
-                        f,
-                        gpu::TextureFormat::Bgra8Unorm | gpu::TextureFormat::Rgba8Unorm
-                    )
-                })
-                .ok_or("Expected a BGRA8 or RGBA8 display surface")?;
-            // A zero width marks an unconfigured surface, including after resize.
-            config.width = 0;
-            let (device, queue) =
-                pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
-                    required_features: tide3d::driven::optional_features(&adapter),
-                    required_limits: gpu::Limits::default().using_resolution(adapter.limits()),
-                    ..Default::default()
-                }))?;
-            let info = adapter.get_info();
-            eprintln!("Tide3D / {} / {:?}", info.name, info.backend);
-            if env::var_os("TIDE_GPU_PROGRESS").is_some() {
-                eprintln!(
-                    "Surface {config:?}, supported {:?}",
-                    surface.get_capabilities(&adapter)
-                );
-                device.set_device_lost_callback(|reason, message| {
-                    if reason != gpu::DeviceLostReason::Destroyed {
-                        eprintln!("Graphics device lost ({reason:?}): {message}");
-                    }
-                });
-            }
+            let strict =
+                record.is_some() && env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1");
+            let replay = strict
+                || (record.is_some() && env::var("TIDE_VIEW_WINDOW_REPLAY").as_deref() == Ok("1"));
+            let size = window.inner_size();
+            let size = (size.width.max(1), size.height.max(1));
+            let display = Display::open(&window, size, record.is_some(), strict)?;
             window.request_redraw();
             Ok(Self {
                 window,
-                surface,
-                config,
-                device,
-                queue,
+                display,
+                size,
                 scene: None,
                 start: Instant::now(),
                 pointer: None,
                 cursor: None,
                 dragging: false,
-                surface_replay: record.is_some()
-                    && env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1"),
+                replay,
                 record,
                 hidden: false,
                 offscreen: None,
@@ -209,15 +166,13 @@ mod desktop {
             if (self.hidden && self.record.is_none()) || size.0 == 0 || size.1 == 0 {
                 return Ok(());
             }
-            if size != (self.config.width, self.config.height) {
-                (self.config.width, self.config.height) = size;
-                self.surface.configure(&self.device, &self.config);
-                if env::var_os("TIDE_GPU_PROGRESS").is_some() {
-                    eprintln!("Configured {}x{}", size.0, size.1);
-                    self.device.poll(gpu::PollType::Poll)?;
-                }
+            self.display.check_device()?;
+            if size != self.size {
+                self.display.resize(size)?;
+                self.size = size;
                 self.offscreen = None;
             }
+            let format = self.display.format();
             let path = &list.files[list.index];
             if self.scene.is_none() {
                 let js =
@@ -232,8 +187,8 @@ mod desktop {
                     .map_err(|e| format!("asset pack: {e}"))?
                     .map(Arc::new);
                 let mut scene = NativeScene::new_with_host(
-                    &self.device,
-                    &self.queue,
+                    &self.display.device,
+                    &self.display.queue,
                     &js,
                     size,
                     env::var_os("TIDE_SAVE_DIR").map(Into::into),
@@ -259,23 +214,23 @@ mod desktop {
                 }
                 eprintln!("Loaded {}", path.display());
             }
-            let acquire = self.surface_replay.then(Instant::now);
-            let image = if self.hidden {
-                None
-            } else {
-                match self.surface.get_current_texture() {
+            let blit = self.display.surface().is_none() && !self.hidden;
+            let acquire = (self.replay && !blit).then(Instant::now);
+            let image = if let Some(surface) = self.display.surface().filter(|_| !self.hidden) {
+                match surface.get_current_texture() {
                     Image::Success(image) => Some(image),
                     Image::Suboptimal(image) => {
-                        self.config.width = 0;
+                        self.size = (0, 0);
                         Some(image)
                     }
                     Image::Outdated | Image::Timeout => {
-                        self.config.width = 0;
+                        self.size = (0, 0);
                         self.window.request_redraw();
                         return Ok(());
                     }
                     Image::Lost => {
-                        *self = Self::open(self.window.clone())?;
+                        self.display.recreate_surface(&self.window, size)?;
+                        self.window.request_redraw();
                         return Ok(());
                     }
                     Image::Occluded if self.record.is_some() => None,
@@ -288,10 +243,12 @@ mod desktop {
                     }
                     Image::Validation => return Err("Invalid presentation surface".into()),
                 }
+            } else {
+                None
             };
             // A newly launched Mac window can be occluded while becoming visible.
             // Surface benchmarks must not advance the replay on offscreen frames.
-            if image.is_none() && self.surface_replay {
+            if image.is_none() && self.replay && !blit {
                 self.unavailable = self.unavailable.saturating_add(1);
                 self.next_draw = Some(Instant::now() + Duration::from_millis(16));
                 return Ok(());
@@ -302,13 +259,13 @@ mod desktop {
                 self.offscreen = None;
                 &frame.texture
             } else {
-                // Only covered recordings lack the surface's own backpressure.
-                self.pending_offscreen.begin(&self.device)?;
+                // Offscreen targets have no swapchain backpressure.
+                self.pending_offscreen.begin(&self.display.device)?;
                 self.offscreen_frames += 1;
                 self.next_draw = Some(Instant::now() + Duration::from_millis(17));
                 self.offscreen.get_or_insert_with(|| {
-                    self.device.create_texture(&gpu::TextureDescriptor {
-                        label: Some("Covered window capture"),
+                    self.display.device.create_texture(&gpu::TextureDescriptor {
+                        label: Some("Window readback"),
                         size: gpu::Extent3d {
                             width: size.0,
                             height: size.1,
@@ -317,8 +274,8 @@ mod desktop {
                         mip_level_count: 1,
                         sample_count: 1,
                         dimension: gpu::TextureDimension::D2,
-                        format: self.config.format,
-                        usage: self.config.usage,
+                        format,
+                        usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
                         view_formats: &[],
                     })
                 })
@@ -328,43 +285,71 @@ mod desktop {
                 scene.pointer_move(x, y)?;
             }
             let target = texture.create_view(&Default::default());
-            let mut encoder = self.device.create_command_encoder(&Default::default());
+            let mut encoder = self
+                .display
+                .device
+                .create_command_encoder(&Default::default());
             let stats = scene
                 .draw(
                     Frame {
                         target: &target,
                         encoder: &mut encoder,
                         size,
-                        device: &self.device,
-                        queue: &self.queue,
-                        format: self.config.format,
+                        device: &self.display.device,
+                        queue: &self.display.queue,
+                        format,
                     },
                     self.start.elapsed().as_secs_f64() * 1000.,
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             let drawn = acquire.map(|_| Instant::now());
-            let submission = self.queue.submit([encoder.finish()]);
+            let submission = self.display.queue.submit([encoder.finish()]);
             if image.is_none() {
                 self.pending_offscreen.submitted(submission);
             }
             let submitted = acquire.map(|_| Instant::now());
+            self.display.check_device()?;
+            #[cfg(windows)]
+            let pixels = if blit {
+                let pixels = tide3d_three::capture::readback(
+                    &self.display.device,
+                    &self.display.queue,
+                    texture,
+                    &|| {},
+                )?;
+                self.pending_offscreen.drained();
+                self.window.pre_present_notify();
+                self.display.present_blit(&pixels)?;
+                Some(pixels)
+            } else {
+                None
+            };
+            #[cfg(not(windows))]
+            let pixels: Option<Vec<u8>> = None;
             // Opt-in verification includes overlays and records which target was
             // sampled. Normal play never polls the probe or draws when hidden.
             if let Some(dir) = &self.record {
                 let capture = tide3d_js::checkpoints::Capture {
                     texture,
                     surface: image.is_some(),
+                    blit_pixels: pixels.as_deref(),
                     offscreen_frames: self.offscreen_frames,
                     pending: &mut self.pending_offscreen,
                 };
-                if capture.record(&self.device, &self.queue, dir, scene, &stats)? {
+                if capture.record(
+                    &self.display.device,
+                    &self.display.queue,
+                    dir,
+                    scene,
+                    &stats,
+                )? {
                     event_loop.exit();
                 }
             }
             if let Some(frame) = image {
                 let present = acquire.map(|_| Instant::now());
                 self.window.pre_present_notify();
-                self.queue.present(frame);
+                self.display.queue.present(frame);
                 if let (Some(a), Some(b), Some(c), Some(d), Some(e)) =
                     (acquire, acquired, drawn, submitted, present)
                 {
@@ -393,10 +378,14 @@ mod desktop {
                     }
                 }
             }
+            self.display.check_device()?;
             if let Some(n) = remaining {
                 *n -= 1;
                 if *n == 0 {
-                    self.device.poll(gpu::PollType::wait_indefinitely())?;
+                    self.display
+                        .device
+                        .poll(gpu::PollType::wait_indefinitely())?;
+                    self.display.check_device()?;
                     println!(
                         "{} / {}x{} / {} draws / {} instances",
                         stats.path, size.0, size.1, stats.draws, stats.instances
@@ -411,7 +400,7 @@ mod desktop {
                 // input indefinitely. Keep one fallback deadline. A normal
                 // successful acquire replaces it every frame. Hidden play
                 // still pauses and surface replays never step offscreen.
-                if self.surface_replay || self.record.is_none() {
+                if self.replay || self.record.is_none() {
                     self.next_draw = Some(Instant::now() + Duration::from_millis(250));
                 }
             }
@@ -443,7 +432,8 @@ mod desktop {
             // window can stall acquisition indefinitely. Float only explicitly
             // requested recording windows, leaving interactive apps unchanged.
             let attrs = if env::var("TIDE_VIEW_FLOAT_REPLAY").as_deref() == Ok("1")
-                && env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1")
+                && (env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1")
+                    || env::var("TIDE_VIEW_WINDOW_REPLAY").as_deref() == Ok("1"))
                 && env::var_os("TIDE_VIEW_RECORD").is_some()
             {
                 attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop)
@@ -501,7 +491,7 @@ mod desktop {
                 | WindowEvent::CursorMoved { .. }
                 | WindowEvent::CursorLeft { .. }
                 | WindowEvent::MouseInput { .. }
-                    if view.surface_replay => {}
+                    if view.replay => {}
                 WindowEvent::KeyboardInput {
                     event,
                     is_synthetic: false,

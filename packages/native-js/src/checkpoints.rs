@@ -9,6 +9,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub struct Capture<'a> {
     pub texture: &'a gpu::Texture,
     pub surface: bool,
+    /// Win32 fallback already read these pixels back for the window.
+    pub blit_pixels: Option<&'a [u8]>,
     pub offscreen_frames: u64,
     pub pending: &'a mut OffscreenFrames,
 }
@@ -34,13 +36,28 @@ impl Capture<'_> {
             if !valid_label(tag) {
                 return Err("Invalid capture label".into());
             }
-            let pixels = tide3d_three::capture::readback(device, queue, self.texture, &|| {})?;
-            self.pending.drained();
+            let readback;
+            let (pixels, presentation) = match self.blit_pixels {
+                Some(pixels) => (pixels, "win32-blit"),
+                None => {
+                    readback =
+                        tide3d_three::capture::readback(device, queue, self.texture, &|| {})?;
+                    self.pending.drained();
+                    (
+                        readback.as_slice(),
+                        if self.surface {
+                            "wgpu-surface"
+                        } else {
+                            "offscreen"
+                        },
+                    )
+                }
+            };
             fs::write(dir.join(format!("{tag}.rgba")), pixels)?;
             let data = serde_json::json!({
                 "size":[self.texture.width(),self.texture.height()], "state":state, "draws":stats.draws,
                 "instances":stats.instances, "surface":self.surface,
-                "offscreenFrames":self.offscreen_frames,
+                "offscreenFrames":self.offscreen_frames, "presentation":presentation,
                 "backend":format!("{:?}",device.adapter_info().backend)
             });
             fs::write(
@@ -101,6 +118,7 @@ pub fn offscreen(
         let frame = Capture {
             texture: &texture,
             surface: false,
+            blit_pixels: None,
             offscreen_frames: u64::from(tick) + 1,
             pending: &mut pending,
         };

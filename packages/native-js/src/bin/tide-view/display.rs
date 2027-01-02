@@ -1,0 +1,212 @@
+//! Window presentation. Never give the scene a device rejected during
+//! swapchain setup. A Windows service desktop may allow GPU rendering but
+//! refuse to create a swapchain for its HWND.
+use std::{
+    env,
+    sync::{Arc, OnceLock},
+};
+use tide3d::wgpu as gpu;
+use winit::window::Window;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+enum Target {
+    Surface(gpu::Surface<'static>, gpu::SurfaceConfiguration),
+    #[cfg(windows)]
+    Blit(softbuffer::Surface<Arc<Window>, Arc<Window>>),
+}
+
+pub struct Display {
+    instance: gpu::Instance,
+    target: Target,
+    pub device: gpu::Device,
+    pub queue: gpu::Queue,
+    lost: Arc<OnceLock<String>>,
+}
+
+impl Display {
+    pub fn open(
+        window: &Arc<Window>,
+        size: (u32, u32),
+        capture: bool,
+        strict: bool,
+    ) -> Result<Self> {
+        #[cfg(windows)]
+        let mode = env::var("TIDE_VIEW_PRESENT").unwrap_or_else(|_| "auto".into());
+        #[cfg(windows)]
+        match mode.as_str() {
+            "blit" if strict => return Err("A surface replay requires native presentation".into()),
+            "blit" => return Self::blit(window, size),
+            "surface" | "auto" => {}
+            _ => return Err("Expected TIDE_VIEW_PRESENT=auto, surface or blit".into()),
+        }
+        #[cfg(not(windows))]
+        let _ = strict;
+
+        let instance = tide3d_js::desktop_instance();
+        let surface = instance.create_surface(window.clone())?;
+        let adapter = pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))?;
+        let mut config = surface
+            .get_default_config(&adapter, size.0, size.1)
+            .ok_or("No surface configuration")?;
+        let caps = surface.get_capabilities(&adapter);
+        if capture {
+            if !caps.usages.contains(gpu::TextureUsages::COPY_SRC) {
+                return Err("This surface cannot capture presented frames".into());
+            }
+            config.usage |= gpu::TextureUsages::COPY_SRC;
+        }
+        config.format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| {
+                matches!(
+                    f,
+                    gpu::TextureFormat::Bgra8Unorm | gpu::TextureFormat::Rgba8Unorm
+                )
+            })
+            .ok_or("Expected a BGRA8 or RGBA8 display surface")?;
+        // Windows' first advertised mode can be Immediate or Mailbox.
+        // FIFO is the portable choice for both Vulkan and DXGI.
+        #[cfg(windows)]
+        {
+            config.present_mode = gpu::PresentMode::Fifo;
+        }
+        if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+            eprintln!("Surface {config:?}, supported {caps:?}");
+        }
+        let mut display = Self::new(instance, adapter, Target::Surface(surface, config))?;
+        let configured = display.resize(size);
+        #[cfg(windows)]
+        if let Err(error) = &configured
+            && !strict
+            && mode == "auto"
+        {
+            eprintln!("Swapchain startup failed: {error}. Retrying with a fresh GPU device.");
+            drop(display);
+            return Self::blit(window, size);
+        }
+        configured?;
+        eprintln!("Presentation: wgpu-surface");
+        Ok(display)
+    }
+
+    fn new(instance: gpu::Instance, adapter: gpu::Adapter, target: Target) -> Result<Self> {
+        let (device, queue) = pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
+            required_features: tide3d::driven::optional_features(&adapter),
+            required_limits: gpu::Limits::default().using_resolution(adapter.limits()),
+            ..Default::default()
+        }))?;
+        let info = adapter.get_info();
+        eprintln!("Tide3D / {} / {:?}", info.name, info.backend);
+        let lost = Arc::new(OnceLock::new());
+        let signal = lost.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            if reason != gpu::DeviceLostReason::Destroyed {
+                let _ = signal.set(format!("Graphics device lost ({reason:?}): {message}"));
+            }
+        });
+        Ok(Self {
+            instance,
+            target,
+            device,
+            queue,
+            lost,
+        })
+    }
+
+    pub fn check_device(&self) -> Result<()> {
+        if let Some(message) = self.lost.get() {
+            return Err(message.clone().into());
+        }
+        Ok(())
+    }
+
+    pub fn resize(&mut self, size: (u32, u32)) -> Result<()> {
+        match &mut self.target {
+            Target::Surface(surface, config) => {
+                (config.width, config.height) = size;
+                let validation = self.device.push_error_scope(gpu::ErrorFilter::Validation);
+                let internal = self.device.push_error_scope(gpu::ErrorFilter::Internal);
+                surface.configure(&self.device, config);
+                let internal = pollster::block_on(internal.pop());
+                let validation = pollster::block_on(validation.pop());
+                let poll = self.device.poll(gpu::PollType::Poll);
+                self.check_device()?;
+                poll?;
+                if let Some(error) = internal.or(validation) {
+                    return Err(format!(
+                        "Cannot configure {}x{} swapchain: {error}",
+                        size.0, size.1
+                    )
+                    .into());
+                }
+            }
+            #[cfg(windows)]
+            Target::Blit(surface) => surface.resize(size.0.try_into()?, size.1.try_into()?)?,
+        }
+        Ok(())
+    }
+
+    // Recreate only the lost surface. Reopening the view here would silently
+    // reset the game and discard its input and replay history.
+    pub fn recreate_surface(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
+        self.check_device()?;
+        match &mut self.target {
+            Target::Surface(surface, _) => {
+                *surface = self.instance.create_surface(window.clone())?
+            }
+            #[cfg(windows)]
+            Target::Blit(_) => return Err("No swapchain to recreate".into()),
+        }
+        self.resize(size)
+    }
+
+    pub fn format(&self) -> gpu::TextureFormat {
+        match &self.target {
+            Target::Surface(_, config) => config.format,
+            #[cfg(windows)]
+            Target::Blit(_) => tide3d_three::capture::FORMAT,
+        }
+    }
+
+    pub fn surface(&self) -> Option<&gpu::Surface<'static>> {
+        match &self.target {
+            Target::Surface(surface, _) => Some(surface),
+            #[cfg(windows)]
+            Target::Blit(_) => None,
+        }
+    }
+
+    #[cfg(windows)]
+    fn blit(window: &Arc<Window>, size: (u32, u32)) -> Result<Self> {
+        let context = softbuffer::Context::new(window.clone())?;
+        let surface = softbuffer::Surface::new(&context, window.clone())?;
+        let instance = tide3d_js::desktop_instance();
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
+        let mut display = Self::new(instance, adapter, Target::Blit(surface))?;
+        display.resize(size)?;
+        eprintln!("Presentation: win32-blit (GPU readback, no swapchain)");
+        Ok(display)
+    }
+
+    #[cfg(windows)]
+    pub fn present_blit(&mut self, rgba: &[u8]) -> Result<()> {
+        let Target::Blit(surface) = &mut self.target else {
+            return Err("No Win32 blit target".into());
+        };
+        let mut buffer = surface.buffer_mut()?;
+        if buffer.len() * 4 != rgba.len() {
+            return Err("Win32 blit size mismatch".into());
+        }
+        for (dest, &[r, g, b, _]) in buffer.iter_mut().zip(rgba.as_chunks::<4>().0) {
+            *dest = u32::from_be_bytes([0, r, g, b]);
+        }
+        buffer.present()?;
+        Ok(())
+    }
+}
