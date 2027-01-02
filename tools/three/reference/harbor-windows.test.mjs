@@ -70,7 +70,16 @@ test('replay raw display events before accepting an archived timing', () => {
   const csv = ['\uFEFFApplication,ProcessID,TimeInMs,MsUntilDisplayed', ...lines.reverse()].join('\r\n');
   const r = { job: { at: [70, 180], frames: 240 }, rows: 240, known: 239,
     pid: 77, gaps: [140, 100], displayRate: 47.28 };
-  auditTrace(csv, r);
+  assert.deepEqual(auditTrace(csv, r), {
+    intervals: 69, displayRate: 50, gapP95Ms: 20, gapsOver100Ms: 0, medianUntilDisplayedMs: 10,
+  });
+  // Unknown missing-row positions shorten the usable interval conservatively.
+  assert.equal(auditTrace(csv, { ...r, job: { ...r.job, frames: 248 } }).intervals, 61);
+  const twice = { ...r, job: { at: [14, 70, 90, 180], frames: 240 }, gaps: [40, 140, 20, 100] };
+  const interior = auditTrace(csv, twice);
+  assert.equal(interior.intervals, 15 + 49);
+  assert.equal(interior.displayRate, 50);
+  assert.equal(interior.gapsOver100Ms, 0);
   assert.throws(() => auditTrace(csv, { ...r, pid: 78 }));
   assert.throws(() => auditTrace(csv, { ...r, displayRate: 50 }));
   assert.throws(() => auditTrace(csv, { ...r, gaps: [120, 80] }));

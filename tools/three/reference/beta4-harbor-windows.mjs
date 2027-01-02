@@ -83,7 +83,7 @@ async function pack(output, monitor, ...inputs) {
 
 // Only read paths derived from the validated plan. A copied summary without
 // the underlying recordings is not sufficient to produce a trend.
-async function checkFiles({ dir, summary }) {
+async function checkFiles({ dir, summary }, history) {
   for (const [i, r] of summary.results.entries()) {
     const name = String(i + 1).padStart(2, '0') + '-' + r.job.player;
     assert.equal(r.name, name);
@@ -93,13 +93,19 @@ async function checkFiles({ dir, summary }) {
       const log = await readFile(join(folder, 'adapter.txt'), 'utf8');
       assert.ok(log.split(/\r?\n/).includes('Adreno resize policy: ' + r.job.policy));
       if (r.job.at.length) {
-        const applied = [...log.matchAll(/Adreno maximize applied: (\d+x\d+) after [\d.]+ ms/g)];
+        const applied = [...log.matchAll(/Adreno maximize applied: (\d+x\d+) after (\d+\.\d+) ms/g)];
         assert.equal(applied.length, r.job.at.length / 2);
         assert.ok(applied.every(hit => hit[1] === summary.extent));
+        assert.deepEqual(applied.map(hit => Number(hit[2])), r.maximizeMs);
       }
     }
     if (r.job.kind === 'timed') {
-      auditTrace(await readFile(join(folder, 'present.csv'), 'utf8'), r);
+      const interior = auditTrace(await readFile(join(folder, 'present.csv'), 'utf8'), r);
+      if (r.job.at.length) {
+        const row = history.find(x => x.run === summary.tag && x.job === name);
+        row.maximizedInterior = interior;
+        if (r.job.policy) row.maximizeAppliedMs = r.maximizeMs;
+      }
     } else if (r.job.kind === 'picture') {
       const names = await readdir(folder);
       for (const [phase, sample] of r.samples.entries()) {
@@ -148,7 +154,7 @@ if (mode === 'local' && !args.length) {
     runs.push({ dir, manifest, summary });
   }
   const history = trend(runs);
-  for (const run of runs) await checkFiles(run);
+  for (const run of runs) await checkFiles(run, history);
   console.log(JSON.stringify(history, null, 2));
 } else {
   throw Error('Expected local | pack OUT.zip MONITOR_DIR base=EXE next=EXE [other=EXE ...] | report RUN_DIR ...');

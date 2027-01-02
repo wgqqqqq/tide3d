@@ -95,6 +95,33 @@ export function auditTrace(csv, result) {
     const gap = Math.max(...times.slice(1).map((t, j) => t - times[j]));
     assert.ok(Math.abs(gap - result.gaps[i]) <= 0.000501, 'Display gap differs from trace');
   });
+  // A missing row can shift both boundaries earlier. Keep only the interior
+  // common to all possible alignments, plus 20 frames of settling on each
+  // side. Never create a synthetic gap across two different maximizations.
+  const intervals = [], delays = [];
+  const { at } = result.job;
+  for (let i = 0; i < at.length; i += 2) {
+    const start = at[i] + 20;
+    const end = at[i + 1] - 20 - missing;
+    if (end <= start + 1) return null;
+    const part = rows.slice(start, end).filter(r => r.stamp !== undefined);
+    const stamps = [...new Set(part.map(r => r.stamp))].sort((a, b) => a - b);
+    if (stamps.length < 2) return null;
+    delays.push(...part.map(r => r.stamp - r.time));
+    intervals.push(...stamps.slice(1).map((t, j) => t - stamps[j]));
+  }
+  if (!intervals.length) return null;
+  const round = n => Number(n.toFixed(3));
+  intervals.sort((a, b) => a - b);
+  delays.sort((a, b) => a - b);
+  const mid = Math.floor(delays.length / 2);
+  return {
+    intervals: intervals.length,
+    displayRate: round(1000 * intervals.length / intervals.reduce((a, b) => a + b)),
+    gapP95Ms: round(intervals[Math.ceil(intervals.length * 0.95) - 1]),
+    gapsOver100Ms: intervals.filter(ms => ms > 100).length,
+    medianUntilDisplayedMs: round((delays[mid] + delays[Math.floor((delays.length - 1) / 2)]) / 2),
+  };
 }
 
 export function audit(manifest, summary) {
@@ -147,7 +174,7 @@ export function trend(runs) {
       summary.extent, manifest.files['game.js'], manifest.files['mission.js'],
       manifest.files['asset-manifest.json'], manifest.files['PresentMon.exe']];
     return summary.results.filter(r => r.job.kind === 'timed' && r.job.at.length).map(r => ({
-      run: summary.tag, time: summary.start, player: r.job.player, hash: r.hash,
+      run: summary.tag, time: summary.start, job: r.name, player: r.job.player, hash: r.hash,
       policy: r.job.policy,
       group: [...key, r.job.frames, ...r.job.at].join('/'),
       maximize: r.gaps.filter((_, i) => i % 2 === 0),

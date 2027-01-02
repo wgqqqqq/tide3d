@@ -60,6 +60,8 @@ v2 可按组序号指定候选。上述示例的 `full3` 和 `manual3` 选 lean�
 
 [统计脚本](../tools/three/reference/harbor/windows-lab/measure.ps1)依照 [PresentMon 字段定义](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/README-ConsoleApplication.md)将 TimeInMs 排序，取动作前后 14 行并向前补足总缺行数，再对 TimeInMs + MsUntilDisplayed 排序去重。缺失记录会放大间隔。两个动作样本只用于筛查，不作性能签收。
 
+离线 report 另算 `maximizedInterior`，从每段最大化到还原的区间两端各去掉 20 帧，末端额外扣除该进程全部缺行数，保留对齐位置不确定时仍落在段内的记录。每段内独立计算相邻显示间隔，汇总时用总间隔数除以各段用时之和，避免跨段计时。报告同时给出间隔 P95、超过 100 ms 的次数及 MsUntilDisplayed 中位数。任何一段不足两个不同时间戳时返回 null。用 job 字段区分 race 中同一配置的两次启动。带策略的计时任务额外核对 `maximizeAppliedMs` 和原始日志。
+
 取图仅在非计时进程执行。对前台游戏最大化客户区按物理坐标采样，JPEG 缩至 1/3 尺寸。dark、white 统计中下部近黑或近白超过 20% 的样本数，late 统计首次观察最大化 350 ms 之后的异常样本数。firstFill 是第一张正常样本的相对采样时间，无法精确确定实际填满时刻。截图可能漏掉很短的白闪或花屏。终端 DONE 仅表示自动检查通过。正式签收还要检查原始录像、客户区截图、长间隔和手动操作，不能只看自动摘要。FAIL 时检查各任务的 error 和附件。
 
 高通归档后取 UserCollectedLogs/QDC_logs 下与终端 lab 编号相符的 ZIP。展开后每个 lab 目录有 manifest.json、summary.json、逐个进程的 adapter.txt 和结果，以及计时 CSV 或单独采集的 JPEG。保留测试包、时间、硬件、画质和关联的屏幕录制。PresentMon 的停止命令即使成功也可能写入警告。控制程序的日志单独保存为 pm-close-err.txt，并检查[停止退出码](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/PresentMon/MainThread.cpp)。记录程序的 pm-err.txt 仍须为空。
