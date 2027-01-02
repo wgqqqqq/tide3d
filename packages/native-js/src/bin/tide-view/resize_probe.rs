@@ -43,6 +43,10 @@ impl ResizeProbe {
         let frame = self.limit - remaining;
         if let Some(maximize) = self.advance(frame, size)? {
             eprintln!("Resize probe frame {frame}: maximize={maximize}");
+            #[cfg(windows)]
+            if maximize && tide3d_win32::request_maximize(window) {
+                return Ok(());
+            }
             window.set_maximized(maximize);
         }
         Ok(())

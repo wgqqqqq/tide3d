@@ -170,8 +170,12 @@ mod desktop {
             if event_loop.exiting() {
                 return Ok(());
             }
+            #[cfg(windows)]
+            let pending = self.display.pending_maximize(&self.window, self.size);
             let size = self.window.inner_size();
             let size = (size.width, size.height);
+            #[cfg(windows)]
+            let size = pending.as_ref().map_or(size, |command| command.1);
             if (self.hidden && self.record.is_none()) || size.0 == 0 || size.1 == 0 {
                 return Ok(());
             }
@@ -367,6 +371,8 @@ mod desktop {
                 self.display.queue.present(frame);
                 #[cfg(windows)]
                 self.display.after_present()?;
+                #[cfg(windows)]
+                drop(pending);
                 if let (Some(a), Some(b), Some(c), Some(d), Some(e)) =
                     (acquire, acquired, drawn, submitted, present)
                 {
@@ -399,6 +405,13 @@ mod desktop {
             if let Some(n) = remaining {
                 *n -= 1;
                 if let Some(probe) = &mut self.resize_probe {
+                    #[cfg(windows)]
+                    {
+                        let actual = self.window.inner_size();
+                        if (actual.width, actual.height) != size {
+                            return Err("Presented extent differs from the native window".into());
+                        }
+                    }
                     probe.after_frame(&self.window, size, *n)?;
                 }
                 if *n == 0 {

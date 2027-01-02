@@ -20,3 +20,6 @@ fn current_process_has_a_session() {
 
 mod drawable;
 pub use drawable::{Drawable, maximized_size};
+
+mod maximize;
+pub use maximize::{MaximizeHook, request_maximize};

@@ -2,11 +2,16 @@
 //! the window background while the new maximized frame is in flight. Using
 //! two hidden/shown children instead exposes the unpainted parent on Win32.
 use super::{Result, configure_surface, gpu};
-use std::{env, sync::Arc, time::Duration};
-use tide3d_win32::Drawable;
+use std::{
+    env,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tide3d_win32::{Drawable, MaximizeHook};
 use winit::window::Window;
 
 pub(super) struct Maximized {
+    hook: Option<MaximizeHook>,
     surface: gpu::Surface<'static>,
     child: Arc<Drawable<Window>>,
     size: (u32, u32),
@@ -31,12 +36,17 @@ impl Maximized {
             eprintln!("Prepared Adreno drawable: {}x{}", size.0, size.1);
         }
         Ok(Self {
+            hook: MaximizeHook::install(window.as_ref()),
             surface,
             child,
             size,
             active: false,
             visible: false,
         })
+    }
+
+    pub(super) fn requested(&self) -> Option<(u32, u32)> {
+        (self.hook.as_ref()?.take() && !self.active).then_some(self.size)
     }
 
     pub(super) fn surface(&self) -> Option<&gpu::Surface<'static>> {
@@ -75,5 +85,25 @@ impl Maximized {
         }
         self.visible = self.active;
         Ok(())
+    }
+}
+
+// Always finish a deferred OS command, including an early return on a lost,
+// occluded or outdated surface. On success the child is already painted and
+// visible before the parent client area grows.
+pub(crate) struct PendingMaximize(pub Arc<Window>, pub (u32, u32), pub Instant);
+
+impl Drop for PendingMaximize {
+    fn drop(&mut self) {
+        self.0.set_maximized(true);
+        if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+            let actual = self.0.inner_size();
+            eprintln!(
+                "Adreno maximize applied: {}x{} after {:.3} ms",
+                actual.width,
+                actual.height,
+                self.2.elapsed().as_secs_f64() * 1000.
+            );
+        }
     }
 }

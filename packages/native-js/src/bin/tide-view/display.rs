@@ -95,6 +95,19 @@ impl Display {
         #[cfg(windows)]
         {
             config.present_mode = gpu::PresentMode::Fifo;
+            let info = adapter.get_info();
+            if adreno_vulkan(info.backend, info.vendor, &info.name) {
+                let policy = env::var("TIDE_ADRENO_RESIZE").unwrap_or_else(|_| "ready".into());
+                config.desired_maximum_frame_latency = match policy.as_str() {
+                    "lean" => 1,
+                    "ready" => 2,
+                    "deep" => 3,
+                    _ => return Err("Expected TIDE_ADRENO_RESIZE=lean, ready or deep".into()),
+                };
+                if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+                    eprintln!("Adreno resize policy: {policy}");
+                }
+            }
         }
         if env::var_os("TIDE_GPU_PROGRESS").is_some() {
             eprintln!("Surface {config:?}, supported {caps:?}");
@@ -159,6 +172,27 @@ impl Display {
             return Err(message.clone().into());
         }
         Ok(())
+    }
+
+    #[cfg(windows)]
+    pub fn pending_maximize(
+        &self,
+        window: &Arc<Window>,
+        size: (u32, u32),
+    ) -> Option<adreno::PendingMaximize> {
+        let hint = self.maximized.as_ref()?.requested()?;
+        let normal = matches!(&self.target, Target::Surface(_, c) if (c.width, c.height) == size);
+        if normal && tide3d_win32::maximized_size(window.as_ref()) == Some(hint) {
+            Some(adreno::PendingMaximize(
+                window.clone(),
+                hint,
+                std::time::Instant::now(),
+            ))
+        } else {
+            // The cached layer no longer matches this monitor or DPI.
+            window.set_maximized(true);
+            None
+        }
     }
 
     #[cfg(windows)]

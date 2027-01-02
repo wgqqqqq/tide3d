@@ -20,7 +20,7 @@ use windows_sys::Win32::{
     },
 };
 
-fn parent(window: &impl HasWindowHandle) -> io::Result<Win32WindowHandle> {
+pub(crate) fn parent(window: &impl HasWindowHandle) -> io::Result<Win32WindowHandle> {
     let RawWindowHandle::Win32(handle) = window
         .window_handle()
         .map_err(|_| io::Error::other("Unavailable parent window"))?
@@ -213,6 +213,18 @@ mod tests {
             thread: std::thread::current().id(),
         });
         let small = Drawable::new(parent.clone(), (800, 600)).unwrap();
+        // Opted-in title-bar commands schedule one redraw. Another window
+        // operation must cancel a pending request instead of fighting it.
+        let hook = crate::MaximizeHook::install(parent.as_ref()).unwrap();
+        parent.show().unwrap();
+        assert!(crate::request_maximize(parent.as_ref()));
+        assert!(hook.take());
+        assert!(!hook.take());
+        assert!(crate::request_maximize(parent.as_ref()));
+        parent.hide();
+        assert!(!hook.take());
+        drop(hook);
+        assert!(!crate::request_maximize(parent.as_ref()));
         let large = Drawable::new(parent, (1200, 800)).unwrap();
         small.show().unwrap();
         // SAFETY: the two children retain the parent. Only modify the parent's
