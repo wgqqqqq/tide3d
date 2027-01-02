@@ -43,6 +43,14 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
 use tide3d_three::Bridge;
 
+/// Let desktop repros select one wgpu backend without changing adapter policy.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn desktop_instance() -> wgpu::Instance {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = descriptor.backends.with_env();
+    wgpu::Instance::new(descriptor)
+}
+
 #[derive(Default, Debug)]
 pub struct Stats {
     pub path: String,

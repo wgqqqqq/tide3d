@@ -42,18 +42,20 @@ jobs:
       - name: Test the native world
         run: cargo test --locked -p tide3d-world --lib
       # Capture the stock agent before the CI-only WARP path is compiled in.
-      - name: Build the native ARM64 offscreen host for hardware checks
+      - name: Build both native ARM64 hosts for hardware checks
         if: matrix.node == 'arm64'
         run: |
           if ($env:TIDE_CI_WARP_PATH) { throw 'Unexpected override for the hardware build' }
-          cargo build --release --locked -p tide3d-js --bin tide-agent
+          cargo build --release --locked -p tide3d-js --bin tide-agent --bin tide-view
       - uses: actions/upload-artifact@v6
         if: matrix.node == 'arm64'
         with:
           name: harbor-hardware-arm64
           retention-days: 3
           if-no-files-found: error
-          path: target/release/tide-agent.exe
+          path: |
+            target/release/tide-agent.exe
+            target/release/tide-view.exe
       - name: Pin Microsoft WARP for the offscreen probe only
         run: |
           $warp = Join-Path $env:RUNNER_TEMP 'warp.zip'

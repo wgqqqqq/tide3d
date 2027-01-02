@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
-        let instance = gpu::Instance::default();
+        let instance = tide3d_js::desktop_instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
         let gpu_enabled = cfg!(feature = "diagnostic-timestamps")
             && request["colorTimestamps"] == true

@@ -114,7 +114,7 @@ mod desktop {
 
     impl View {
         fn open(window: Arc<Window>) -> Result<Self> {
-            let instance = gpu::Instance::default();
+            let instance = tide3d_js::desktop_instance();
             let surface = instance.create_surface(window.clone())?;
             let adapter =
                 pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
@@ -157,6 +157,17 @@ mod desktop {
                 }))?;
             let info = adapter.get_info();
             eprintln!("Tide3D / {} / {:?}", info.name, info.backend);
+            if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+                eprintln!(
+                    "Surface {config:?}, supported {:?}",
+                    surface.get_capabilities(&adapter)
+                );
+                device.set_device_lost_callback(|reason, message| {
+                    if reason != gpu::DeviceLostReason::Destroyed {
+                        eprintln!("Graphics device lost ({reason:?}): {message}");
+                    }
+                });
+            }
             window.request_redraw();
             Ok(Self {
                 window,
@@ -201,6 +212,10 @@ mod desktop {
             if size != (self.config.width, self.config.height) {
                 (self.config.width, self.config.height) = size;
                 self.surface.configure(&self.device, &self.config);
+                if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+                    eprintln!("Configured {}x{}", size.0, size.1);
+                    self.device.poll(gpu::PollType::Poll)?;
+                }
                 self.offscreen = None;
             }
             let path = &list.files[list.index];
