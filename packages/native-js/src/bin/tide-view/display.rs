@@ -15,8 +15,6 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod adreno;
 
 enum Target {
-    #[cfg(windows)]
-    Adreno(Box<adreno::Drawables>),
     Surface(gpu::Surface<'static>, gpu::SurfaceConfiguration),
     #[cfg(windows)]
     Blit(softbuffer::Surface<Arc<Window>, Arc<Window>>),
@@ -26,6 +24,8 @@ pub struct Display {
     instance: gpu::Instance,
     target: Target,
     replace_on_resize: bool,
+    #[cfg(windows)]
+    maximized: Option<adreno::Maximized>,
     pub device: gpu::Device,
     pub queue: gpu::Queue,
     lost: Arc<OnceLock<String>>,
@@ -100,16 +100,6 @@ impl Display {
             eprintln!("Surface {config:?}, supported {caps:?}");
         }
         let mut display = Self::new(instance, adapter, Target::Surface(surface, config))?;
-        #[cfg(windows)]
-        if display.replace_on_resize {
-            match adreno::Drawables::open(&display, window, size) {
-                Ok(pair) => display.target = Target::Adreno(Box::new(pair)),
-                Err(error) => {
-                    display.check_device()?;
-                    eprintln!("Fixed drawables unavailable: {error}. Using surface replacement.");
-                }
-            }
-        }
         let configured = display.configure(size);
         #[cfg(windows)]
         if let Err(error) = &configured
@@ -121,6 +111,13 @@ impl Display {
             return Self::blit(window, size);
         }
         configured?;
+        #[cfg(windows)]
+        if display.replace_on_resize
+            && let Some(hint) = tide3d_win32::maximized_size(window.as_ref())
+            && can_prepare(size, hint)
+        {
+            display.prepare(window, hint)?;
+        }
         eprintln!("Presentation: wgpu-surface");
         Ok(display)
     }
@@ -149,6 +146,8 @@ impl Display {
             instance,
             target,
             replace_on_resize,
+            #[cfg(windows)]
+            maximized: None,
             device,
             queue,
             lost,
@@ -162,11 +161,46 @@ impl Display {
         Ok(())
     }
 
+    #[cfg(windows)]
+    fn prepare(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
+        if let Target::Surface(_, config) = &self.target {
+            self.maximized = None;
+            match adreno::Maximized::new(&self.instance, &self.device, window, config, size) {
+                Ok(layer) => self.maximized = Some(layer),
+                Err(error) => {
+                    self.check_device()?;
+                    eprintln!("Cannot prepare maximized drawable: {error}");
+                }
+            }
+        }
+        self.check_device()
+    }
+
     pub fn resize(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
         #[cfg(windows)]
-        if let Target::Adreno(pair) = &mut self.target {
-            pair.resize(&self.instance, &self.device, window, size)?;
-            return self.check_device();
+        if self.replace_on_resize
+            && let Target::Surface(_, config) = &self.target
+        {
+            let normal = (config.width, config.height);
+            if let Some(layer) = &mut self.maximized {
+                if layer.switch(normal, size) {
+                    return Ok(());
+                }
+                if layer.surface().is_some() {
+                    // The client area changed again, or acquisition failed.
+                    return self.replace_after_drain(window, size);
+                }
+            }
+            // A DPI/work-area change can invalidate the startup hint. Don't
+            // allocate a new child for every intermediate drag extent.
+            if size != normal && window.is_maximized() {
+                self.prepare(window, size)?;
+                if let Some(layer) = &mut self.maximized
+                    && layer.switch(normal, size)
+                {
+                    return Ok(());
+                }
+            }
         }
         // On Windows Adreno an in-place Vulkan resize can leave alternating
         // corrupt frames after maximize, even when every acquire succeeds.
@@ -175,18 +209,21 @@ impl Display {
         if self.replace_on_resize
             && matches!(&self.target, Target::Surface(_, c) if (c.width, c.height) != size)
         {
-            // Release completed submissions' references to the old images
-            // before dropping the surface. No wait in the normal draw path.
-            self.device.poll(gpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(5)),
-            })?;
-            if env::var_os("TIDE_GPU_PROGRESS").is_some() {
-                eprintln!("Replacing Adreno Vulkan surface: {}x{}", size.0, size.1);
-            }
-            return self.recreate_surface(window, size);
+            return self.replace_after_drain(window, size);
         }
         self.configure(size)
+    }
+
+    fn replace_after_drain(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
+        // Release completed submissions' references before dropping images.
+        self.device.poll(gpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(5)),
+        })?;
+        if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+            eprintln!("Replacing Adreno Vulkan surface: {}x{}", size.0, size.1);
+        }
+        self.recreate_surface(window, size)
     }
 
     fn configure(&mut self, size: (u32, u32)) -> Result<()> {
@@ -196,8 +233,6 @@ impl Display {
                 configure_surface(&self.device, surface, config)?;
             }
             #[cfg(windows)]
-            Target::Adreno(_) => {} // Both fixed surfaces are configured on creation.
-            #[cfg(windows)]
             Target::Blit(surface) => surface.resize(size.0.try_into()?, size.1.try_into()?)?,
         }
         self.check_device()
@@ -205,8 +240,8 @@ impl Display {
 
     #[cfg(windows)]
     pub fn after_present(&mut self) -> Result<()> {
-        if let Target::Adreno(pair) = &mut self.target {
-            pair.reveal()?;
+        if let Some(layer) = &mut self.maximized {
+            layer.reveal(&self.device)?;
         }
         Ok(())
     }
@@ -215,14 +250,14 @@ impl Display {
     // reset the game and discard its input and replay history.
     pub fn recreate_surface(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
         self.check_device()?;
+        #[cfg(windows)]
+        if self.maximized.is_some() {
+            // A lost drawable or a new normal extent invalidates the pair.
+            self.maximized = None;
+        }
         match &mut self.target {
             Target::Surface(surface, _) => {
                 *surface = self.instance.create_surface(window.clone())?
-            }
-            #[cfg(windows)]
-            Target::Adreno(pair) => {
-                pair.replace(&self.instance, &self.device, window, size)?;
-                return self.check_device();
             }
             #[cfg(windows)]
             Target::Blit(_) => return Err("No swapchain to recreate".into()),
@@ -234,17 +269,17 @@ impl Display {
         match &self.target {
             Target::Surface(_, config) => config.format,
             #[cfg(windows)]
-            Target::Adreno(pair) => pair.format(),
-            #[cfg(windows)]
             Target::Blit(_) => tide3d_three::capture::FORMAT,
         }
     }
 
     pub fn surface(&self) -> Option<&gpu::Surface<'static>> {
+        #[cfg(windows)]
+        if let Some(surface) = self.maximized.as_ref().and_then(adreno::Maximized::surface) {
+            return Some(surface);
+        }
         match &self.target {
             Target::Surface(surface, _) => Some(surface),
-            #[cfg(windows)]
-            Target::Adreno(pair) => Some(pair.surface()),
             #[cfg(windows)]
             Target::Blit(_) => None,
         }
@@ -277,6 +312,23 @@ impl Display {
         buffer.present()?;
         Ok(())
     }
+}
+
+// Limit speculative memory to a 1440p chain. On larger monitors we
+// create the maximized layer only when it is actually requested.
+#[cfg(any(windows, test))]
+fn can_prepare(normal: (u32, u32), (w, h): (u32, u32)) -> bool {
+    w > normal.0 && h > normal.1 && w.saturating_mul(h) <= 2560 * 1440
+}
+
+#[test]
+fn reserve_only_a_larger_bounded_window() {
+    let normal = (1280, 720);
+    assert!(can_prepare(normal, (1920, 991)));
+    assert!(!can_prepare(normal, normal));
+    assert!(!can_prepare(normal, (1920, 660)));
+    assert!(!can_prepare(normal, (3840, 2160)));
+    assert!(!can_prepare(normal, (u32::MAX, u32::MAX)));
 }
 
 fn configure_surface(
