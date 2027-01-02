@@ -13,18 +13,25 @@ node tools/three/reference/beta4-harbor-windows.mjs local
 
 先取 [Harbor Windows 工作流](../.github/workflows/harbor-windows.yml) 中的 harbor-hardware-arm64。该包在配置 WARP 前上传，后续检查继续执行。使用 [rust-cache v2.9.3](https://github.com/Swatinem/rust-cache/tree/v2.9.3) 分架构缓存第三方依赖。工具链、依赖和构建配置参与缓存键计算。保留发布构建原有的 CARGO_INCREMENTAL=0，禁用工作区 crate 和 Cargo bin 缓存。
 
-准备两到五个包含原生变窗探针的不同 ARM64 tide-view.exe。第一份为对照，第二份为候选，其余只在 compare 运行。每个文件使用不同的小写短名。每个进程单独启动，共用同一份游戏、驱动脚本和资产，隔离存档。将 [PresentMon 2.6.1 官方 x64 控制台](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) 和许可文件放在 monitor 目录，分别命名为 PresentMon.exe、PresentMon-LICENSE.txt。打包器固定校验这个辅助程序的 SHA-256。游戏本身必须是原生 ARM64。macOS 使用 zip，Windows 使用系统 tar.exe。
+准备两到五组包含原生变窗探针的 ARM64 tide-view.exe。第一组为对照，第二组为默认候选。每组使用不同的小写短名。每个进程单独启动，共用同一份游戏、驱动脚本和资产，隔离存档。将 [PresentMon 2.6.1 官方 x64 控制台](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) 和许可文件放在 monitor 目录，分别命名为 PresentMon.exe、PresentMon-LICENSE.txt。打包器固定校验这个辅助程序的 SHA-256。游戏本身必须是原生 ARM64。macOS 使用 zip，Windows 使用系统 tar.exe。
 
 ```sh
 node tools/three/reference/beta4-harbor-windows.mjs pack target/HarborLab.zip monitor \
   base=baseline/tide-view.exe next=candidate/tide-view.exe extra=experiment/tide-view.exe
+
+node tools/three/reference/beta4-harbor-windows.mjs pack target/TideResize.zip monitor \
+  current=current/tide-view.exe ready@ready=new/tide-view.exe \
+  lean@lean=new/tide-view.exe deep@deep=new/tide-view.exe renew=renew/tide-view.exe
 ```
+
+第二例用同一份新程序分别请求 2、1、3 帧的 FIFO 最大帧延迟。带 @ 的组会启用 v2 清单，设置进程级 `TIDE_ADRENO_RESIZE`，离线复核会从 adapter.txt 检查实际选项。首尾对照分别用预备表面的旧实现和重建表面的旧实现。禁止重复的二进制与策略组合。保持同一雾效、水面、分辨率和游戏输入。
 
 保留同名 .zip.json 清单。把 zip 作为应用包交给高通交互会话，连接后在云机 PowerShell 运行下列一条命令。go.cmd 默认 quick，不认识的模式报错。只在专用测试桌面运行。脚本尝试[临时调整分辨率](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changedisplaysettingsw)为 1920×1080，结束后恢复，不写注册表。如果串流客户端覆盖了设置，在 DCV 的 Display 选择 1920×1080 后重试。记录实际 DPI 和客户区，缩放不同的测试独立比较。
 
 ```powershell
 C:\Temp\File\go.cmd quick
 C:\Temp\File\go.cmd compare
+C:\Temp\File\go.cmd race
 C:\Temp\File\go.cmd full
 C:\Temp\File\go.cmd manual
 ```
@@ -33,8 +40,19 @@ C:\Temp\File\go.cmd manual
 |---|---|---|
 | quick | 前两版各 900 帧，96、330、420、810 帧后交替放大、还原 | 另起候选 240 帧进程采样一次最大化 |
 | compare | 所有版本各 900 帧，固定输入和变窗位置 | 计时后每版另起 240 帧进程取图 |
+| race（v2） | 全部版本各两局 1,600 帧，按清单顺序跑完再按反序跑，另在 1,010、1,450 帧后放大、还原 | 不抓图，保留每局任务数据 |
 | full | 保留 12 次启动，前两版各 4,930 帧，8 对变窗，包含固定小窗和 1,600 步任务 | 第 13 次运行完整候选任务，三段取图。核对任务获胜、签收、零违规、零离屏和还原后末帧一致性 |
 | manual | 不计时 | 候选 1,800 帧，用鼠标双击标题栏、切换跟踪、拖回小窗并核对订单，再还原到原尺寸 |
+
+v2 可按组序号指定候选。上述示例的 `full3` 和 `manual3` 选 lean，`full4` 和 `manual4` 选 deep。无后缀选 ready。full 的对照始终为第一组。
+
+## Adreno Vulkan 最大化
+
+旧版在父窗口放大后才绘制大画面。上一轮抓图的五次放大均出现初始黑边。目的是消除这段暴露，必须同时比较显示间隔与完整任务吞吐量，避免把延迟移到窗口放大之前就算成功。
+
+- [Win32 子类回调](../packages/native-js/win32/src/maximize.rs)按 [WM_SYSCOMMAND 约定](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-syscommand)屏蔽低四位，拦截可见普通窗口的 SC_MAXIMIZE。用 [SetWindowSubclass](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-setwindowsubclass) 注册，在 HWND 属性中保存状态，避免依赖需要新版公共控件的 [GetWindowSubclass](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-getwindowsubclass)。变窗、显隐、新命令与销毁会清除待处理状态。winit 0.30.13 的 windows/window.rs 与 event_loop.rs 通过 ShowWindow 执行程序化最大化，故探针显式发送同一系统命令。
+- [显示层](../packages/native-js/src/bin/tide-view/display.rs)核对普通表面、当前显示器与预备客户区尺寸。[切换路径](../packages/native-js/src/bin/tide-view/adreno.rs)先向隐藏子窗口提交目标尺寸的完整帧，等 GPU 完成后显示该窗口，再放大父窗口。只有切换等待 GPU。命令处理期间提前退出仍执行放大。挂钩不可用、尺寸失配或未经过系统命令的变窗沿用原有路径。同尺寸重试不能重新选中失败的交换链。日志中的 maximize applied 从开始处理待执行命令计到放大调用返回，遗漏输入排队和后续桌面合成。
+- wgpu-types 30.0.2 的 src/surface.rs 中 desired_maximum_frame_latency 是提示。wgpu-hal 30.0.2 的 src/vulkan/swapchain/native.rs 会按表面能力选取图像数。结合 PresentMon 的 MsUntilDisplayed 评估排队代价，不能把请求值当成实际队列深度或把该列当成点击延迟。
 
 ## 判读
 
