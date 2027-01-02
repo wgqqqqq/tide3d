@@ -179,13 +179,13 @@ mod tests {
         Foundation::RECT,
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
-            GWL_STYLE, GetClientRect, GetWindowLongW, IsWindow, SWP_NOZORDER, SetWindowPos,
+            GWL_STYLE, GetClientRect, GetWindowLongW, HTCAPTION, IsWindow, IsZoomed, SW_MAXIMIZE,
+            SWP_NOZORDER, SendMessageW, SetWindowPos, WM_NCLBUTTONDBLCLK, WS_OVERLAPPEDWINDOW,
             WS_POPUP, WS_VISIBLE,
         },
     };
 
-    #[test]
-    fn children_stay_fixed_and_do_not_take_input() {
+    fn test_parent(style: u32) -> Arc<Drawable<()>> {
         // SAFETY: create a hidden test parent with the system STATIC class on
         // this thread. Drawable owns its lifetime just as it owns the children.
         let (instance, hwnd) = unsafe {
@@ -194,7 +194,7 @@ mod tests {
                 0,
                 windows_sys::core::w!("STATIC"),
                 null_mut(),
-                WS_POPUP,
+                style,
                 0,
                 0,
                 800,
@@ -206,12 +206,38 @@ mod tests {
             );
             (instance, hwnd)
         };
-        let parent = Arc::new(Drawable {
+        Arc::new(Drawable {
             _parent: Arc::new(()),
             handle: NonZeroIsize::new(hwnd as isize).unwrap(),
             instance: NonZeroIsize::new(instance as isize).unwrap(),
             thread: std::thread::current().id(),
-        });
+        })
+    }
+
+    #[test]
+    fn caption_double_click_defers_only_maximize_and_allows_restore() {
+        let parent = test_parent(WS_OVERLAPPEDWINDOW);
+        let hwnd = parent.handle.get() as HWND;
+        let hook = crate::MaximizeHook::install(parent.clone()).unwrap();
+        parent.show().unwrap();
+        // SAFETY: same-thread test window. DefWindowProc handles the caption
+        // hit and sends the system command, without synthesizing user input.
+        unsafe {
+            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION as usize, 0);
+            assert_eq!(IsZoomed(hwnd), 0);
+            assert!(hook.take());
+            ShowWindow(hwnd, SW_MAXIMIZE);
+            assert_ne!(IsZoomed(hwnd), 0);
+            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION as usize, 0);
+            assert_eq!(IsZoomed(hwnd), 0);
+            assert!(!hook.take());
+        }
+    }
+
+    #[test]
+    fn children_stay_fixed_and_do_not_take_input() {
+        let parent = test_parent(WS_POPUP);
+        let hwnd = parent.handle.get() as HWND;
         let small = Drawable::new(parent.clone(), (800, 600)).unwrap();
         // Opted-in title-bar commands schedule one redraw. Another window
         // operation must cancel a pending request instead of fighting it.
