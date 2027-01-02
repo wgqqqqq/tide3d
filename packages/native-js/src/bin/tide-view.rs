@@ -183,7 +183,7 @@ mod desktop {
                         self.size.0, self.size.1, size.0, size.1
                     );
                 }
-                self.display.resize(size)?;
+                self.display.resize(&self.window, size)?;
                 self.size = size;
                 self.offscreen = None;
             }

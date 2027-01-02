@@ -19,9 +19,16 @@ enum Target {
 pub struct Display {
     instance: gpu::Instance,
     target: Target,
+    replace_on_resize: bool,
     pub device: gpu::Device,
     pub queue: gpu::Queue,
     lost: Arc<OnceLock<String>>,
+}
+
+// Vulkan's Qualcomm vendor ID (also used by wgpu-hal). Some Windows
+// adapters report a PCI vendor ID instead, so also recognize Adreno by name.
+fn adreno_vulkan(backend: gpu::Backend, vendor: u32, name: &str) -> bool {
+    backend == gpu::Backend::Vulkan && (vendor == 0x5143 || name.contains("Adreno"))
 }
 
 impl Display {
@@ -87,7 +94,7 @@ impl Display {
             eprintln!("Surface {config:?}, supported {caps:?}");
         }
         let mut display = Self::new(instance, adapter, Target::Surface(surface, config))?;
-        let configured = display.resize(size);
+        let configured = display.configure(size);
         #[cfg(windows)]
         if let Err(error) = &configured
             && !strict
@@ -109,6 +116,8 @@ impl Display {
             ..Default::default()
         }))?;
         let info = adapter.get_info();
+        let replace_on_resize =
+            cfg!(windows) && adreno_vulkan(info.backend, info.vendor, &info.name);
         eprintln!("Tide3D / {} / {:?}", info.name, info.backend);
         if env::var_os("TIDE_GPU_PROGRESS").is_some() {
             eprintln!("Graphics driver: {}", info.driver);
@@ -123,6 +132,7 @@ impl Display {
         Ok(Self {
             instance,
             target,
+            replace_on_resize,
             device,
             queue,
             lost,
@@ -136,7 +146,29 @@ impl Display {
         Ok(())
     }
 
-    pub fn resize(&mut self, size: (u32, u32)) -> Result<()> {
+    pub fn resize(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
+        // On Windows Adreno an in-place Vulkan resize can leave alternating
+        // corrupt frames after maximize, even when every acquire succeeds.
+        // Only replace a resized surface, not an initial configure, same-size
+        // retry, or Win32 blit. Keep the device, scene and input intact.
+        if self.replace_on_resize
+            && matches!(&self.target, Target::Surface(_, c) if (c.width, c.height) != size)
+        {
+            // Release completed submissions' references to the old images
+            // before dropping the surface. No wait in the normal draw path.
+            self.device.poll(gpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(5)),
+            })?;
+            if env::var_os("TIDE_GPU_PROGRESS").is_some() {
+                eprintln!("Replacing Adreno Vulkan surface: {}x{}", size.0, size.1);
+            }
+            return self.recreate_surface(window, size);
+        }
+        self.configure(size)
+    }
+
+    fn configure(&mut self, size: (u32, u32)) -> Result<()> {
         match &mut self.target {
             Target::Surface(surface, config) => {
                 (config.width, config.height) = size;
@@ -173,7 +205,7 @@ impl Display {
             #[cfg(windows)]
             Target::Blit(_) => return Err("No swapchain to recreate".into()),
         }
-        self.resize(size)
+        self.configure(size)
     }
 
     pub fn format(&self) -> gpu::TextureFormat {
@@ -199,7 +231,7 @@ impl Display {
         let instance = tide3d_js::desktop_instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
         let mut display = Self::new(instance, adapter, Target::Blit(surface))?;
-        display.resize(size)?;
+        display.configure(size)?;
         eprintln!("Presentation: win32-blit (GPU readback, no swapchain)");
         Ok(display)
     }
@@ -219,4 +251,13 @@ impl Display {
         buffer.present()?;
         Ok(())
     }
+}
+
+#[test]
+fn resize_workaround_is_specific_to_qualcomm_vulkan() {
+    use gpu::Backend::{Dx12, Vulkan};
+    assert!(adreno_vulkan(Vulkan, 0x5143, "Qualcomm"));
+    assert!(adreno_vulkan(Vulkan, 0, "Qualcomm(R) Adreno(TM) X2-90 GPU"));
+    assert!(!adreno_vulkan(Dx12, 0x5143, "Adreno"));
+    assert!(!adreno_vulkan(Vulkan, 0x10de, "Other GPU"));
 }

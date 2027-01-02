@@ -54,6 +54,20 @@ node tools/three/reference/beta4-harbor-desktop.mjs render
 
 Windows 播放器通常使用 FIFO 交换链。自动模式在 Windows 服务会话 0 直接选择 Win32 回读，避免在非交互桌面配置交换链时丢失设备。首次配置失败时，宿主在创建游戏前释放该设备，用新设备渲染并通过 Win32 回读提交窗口。设置 `TIDE_VIEW_PRESENT=surface` 可禁止回退，`blit` 可单独复验回读，`auto` 恢复默认。录制时 `TIDE_VIEW_SURFACE_REPLAY=1` 始终要求原生交换链。允许回读的窗口功能测试改用 `TIDE_VIEW_WINDOW_REPLAY=1`。回读记录标注 `presentation=win32-blit` 和 `surface=false`，不写交换链计时。它包含每帧同步拷贝，不能据此推断物理显示帧率或交换链性能。
 
+Windows 上的 Adreno Vulkan 在最大化后曾间歇显示黑底彩条，期间设备没有报错。原生播放器仅在这条路径的实际尺寸变化时等待之前的提交并换用新 surface。保留原 GPU 设备、场景、FIFO 和游戏输入。wgpu-hal 30.0.2 的 `vulkan/instance.rs` 和 `vulkan/swapchain/native.rs` 会在原 surface 重配时传递旧交换链。重新创建 surface 可以避开这次复用。该处理属于宿主兼容性修复，无 RFC 偏离。不能仅依据成功退出就判定显示正常。
+
+已打包的 Windows 游戏目录可运行以下 PowerShell 复测。第 96 和 420 帧后最大化，第 330 和 810 帧后还原。需先选择能容纳初始窗口的桌面。每个阶段必须实际绘制过新尺寸，最后回到原尺寸。检查日志中的 `Resize probe`、`Replacing Adreno Vulkan surface`、`Presentation: wgpu-surface` 和 GPU 名称，另查录屏是否有间歇彩条。回归入口不改变 TS 游戏，关闭测试终端即可清除这些进程环境变量。
+
+```powershell
+$env:WGPU_BACKEND = 'vulkan'
+$env:TIDE_VIEW_PRESENT = 'surface'
+$env:TIDE_VIEW_SIZE = '1280x720'
+$env:TIDE_GPU_PROGRESS = '1'
+$env:TIDE_FRAME_LIMIT = '900'
+$env:TIDE_VIEW_RESIZE_AT = '96,330,420,810'
+.\tide-view.exe .\game.js
+```
+
 Windows CI 用系统适配器检查正式播放器的原生窗口，用固定版本的 Microsoft WARP 检查离屏和 Win32 回读。软件驱动只由测试构建加载。硬件测试包在设置驱动路径之前构建。
 
 ## 桌面实测
