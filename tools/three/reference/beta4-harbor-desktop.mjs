@@ -7,6 +7,7 @@ import { build, run } from '../../agent/host.mjs';
 import { stageAssetPack } from '../native/asset-pack.mjs';
 import { checkSave, sha } from './harbor/audit.mjs';
 import { trial, levels } from './harbor/mission.mjs';
+import { checkFog } from './harbor/fog.mjs';
 import { decodePngRgb } from './harbor/pixels.mjs';
 
 const host = { win32: 'windows', darwin: 'macos' }[process.platform];
@@ -117,6 +118,7 @@ const report = {
   frames,
   checks: states.size,
   images,
+  ...(!headless && { fog: await checkFog({ host, entry, bundle, assetDir, out }) }),
   save: checkSave(profile.saveText, 10000),
   result: final.result,
   selected: final.manifest.key,

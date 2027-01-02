@@ -81,11 +81,12 @@ jobs:
           $probe = Join-Path $game[0].DirectoryName 'Test-Harbor.ps1'
           Copy-Item tools/three/reference/harbor/windows.ps1 $probe
           Copy-Item tools/three/reference/harbor/Play.cmd $game[0].DirectoryName
-          & $probe -OutputDirectory "$PWD/target/beta-4/desktop"
+          & $probe -Present surface -OutputDirectory "$PWD/target/beta-4/desktop"
           foreach ($file in 'adapter.txt', 'window.txt') {
             if ((Get-Item "target/beta-4/desktop/$file").Length -eq 0) { throw "Missing $file" }
           }
-      - name: Render and check seven offscreen frames
+          & $probe -Present blit -OutputDirectory "$PWD/target/beta-4/desktop/blit"
+      - name: Render seven offscreen frames and compare fog on and off
         timeout-minutes: 18
         if: "!cancelled() && steps.logic.outcome == 'success'"
         env:
@@ -101,6 +102,7 @@ jobs:
             target/beta-4/desktop/*.json
             target/beta-4/desktop/*.png
             target/beta-4/desktop/*.txt
+            target/beta-4/desktop/blit/*.txt
             target/games/tide-harbor-*/Test-Harbor.ps1
             target/games/tide-harbor-*/Play.cmd
             target/games/tide-harbor-*/tide-view.exe

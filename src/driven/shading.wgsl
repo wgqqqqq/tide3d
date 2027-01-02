@@ -1190,6 +1190,10 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
     if ((options&0x02000000u)==0u && clipped(s.world,material_view(s.material),false)) { discard; }
     var alpha = select(1.,opacity,a2c || (options & 32u) != 0u);
     let base = linear(s.color)*s.tint*texel.rgb;
+    // Reproject the perspective-correct world position for linear clip W.
+    // Fragment position.w has yielded opposite reciprocal conventions across
+    // backends. Both packed fog depth and reflection depth need scene units.
+    let clip_w = (view.clip * vec4f(s.world,1.)).w;
     // Surface cache for screen-space effects. Keep view normal, linear
     // metalness and roughness in a single four-channel FP16 attachment.
     if (view.settings.w>5.5) {
@@ -1202,7 +1206,7 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
         let rough=clamp(factors.roughness*samples.roughness,0.045,1.);
         let dfg=dfg_lookup(rough,saturate(dot(n,v)));
         let energy=reflected_energy(saturate(base*factors.base),1.,dfg);
-        let data = vec4f(energy,clamp(1./s.clip.w,0.,65504.));
+        let data = vec4f(energy,clamp(clip_w,0.,65504.));
         return OpaqueOutput(data,data);
     }
     if (view.settings.w>3.5) {
@@ -1245,7 +1249,7 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
             color=mix(color,color*env,strength);
         }
     }
-    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
+    let depth=select(clip_w,dot(delta,v),orthographic);
     var fog_amount=0.;
     if (view.fog_end.y>0.) {
         let distance_density=depth*view.fog_end.y;

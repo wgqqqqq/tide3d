@@ -27,7 +27,7 @@ export function sameState(reference, actual, label = 'harbor') {
   }
 }
 
-export function comparePixels(left, right, pair) {
+export function pixelDifference(left, right) {
   const a = decodePngRgb(left),
     b = decodePngRgb(right);
   for (const image of [a, b]) {
@@ -48,7 +48,12 @@ export function comparePixels(left, right, pair) {
     max = Math.max(max, d);
     if (d > 16) changed++;
   }
-  const stats = { mae: sum / (3 * count), max, above16: changed / count };
+  return { mae: sum / (3 * count), max, above16: changed / count };
+}
+
+export function comparePixels(left, right, pair) {
+  const stats = pixelDifference(left, right);
+  const { max } = stats;
   if (pair === 'AB') assert.equal(max, 0, 'WebGL2 simulation switch changed pixels');
   else if (pair === 'CD') assert.ok(max <= 1, 'Metal/WebGPU difference ' + max);
   else {
