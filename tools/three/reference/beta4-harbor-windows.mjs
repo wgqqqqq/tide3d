@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
+import { auditTrace, plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
 import { levels, trial } from './harbor/mission.mjs';
 
 const source = 'tools/three/reference/harbor/windows-lab';
@@ -74,6 +74,41 @@ async function pack(output, monitor, ...inputs) {
   } finally { await rm(folder, { recursive: true, force: true }); }
 }
 
+// Only read paths derived from the validated plan. A copied summary without
+// the underlying recordings is not sufficient to produce a trend.
+async function checkFiles({ dir, summary }) {
+  for (const [i, r] of summary.results.entries()) {
+    const name = String(i + 1).padStart(2, '0') + '-' + r.job.player;
+    assert.equal(r.name, name);
+    const folder = join(dir, name);
+    assert.deepEqual(await json(join(folder, 'result.json')), r);
+    if (r.job.kind === 'timed') {
+      auditTrace(await readFile(join(folder, 'present.csv'), 'utf8'), r);
+    } else if (r.job.kind === 'picture') {
+      const names = await readdir(folder);
+      for (const [phase, sample] of r.samples.entries()) {
+        const prefix = 'client-' + (phase + 1) + '-';
+        const images = names.filter(n => n.startsWith(prefix) && n.endsWith('.jpg'));
+        assert.equal(images.length, sample.count, 'Incomplete capture');
+        assert.ok(images.includes(prefix + String(sample.filledMs).padStart(6, '0') + '.jpg'));
+      }
+    }
+    if (r.job.frames === 1600) {
+      const frame = await json(join(folder, 'step-1600.json'));
+      const pixels = await readFile(join(folder, 'step-1600.rgba'));
+      assert.equal(pixels.length, 1280 * 720 * 4);
+      assert.equal(sha(pixels).toUpperCase(), r.rgba);
+      assert.equal(r.rgba, summary.rgba);
+      assert.ok(frame.surface && frame.offscreenFrames === 0 && frame.state.done);
+      assert.equal(frame.state.result, 'won');
+      assert.equal(frame.state.violations, 0);
+      assert.equal(frame.state.agents, 10000);
+      assert.equal(frame.state.order.arrivedTick, 1505);
+      assert.equal(frame.state.order.destinationStock, 64);
+    }
+  }
+}
+
 if (mode === 'local' && !args.length) {
   const start = performance.now();
   function run(bin, ...flags) {
@@ -94,9 +129,11 @@ if (mode === 'local' && !args.length) {
     const summary = await json(join(dir, 'summary.json'));
     assert.ok(!seen.has(summary.tag), 'Duplicate run');
     seen.add(summary.tag);
-    runs.push({ manifest, summary });
+    runs.push({ dir, manifest, summary });
   }
-  console.log(JSON.stringify(trend(runs), null, 2));
+  const history = trend(runs);
+  for (const run of runs) await checkFiles(run);
+  console.log(JSON.stringify(history, null, 2));
 } else {
   throw Error('Expected local | pack OUT.zip MONITOR_DIR base=EXE next=EXE [other=EXE ...] | report RUN_DIR ...');
 }

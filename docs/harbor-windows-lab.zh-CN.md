@@ -44,7 +44,9 @@ C:\Temp\File\go.cmd manual
 
 取图仅在非计时进程执行。对前台游戏最大化客户区按物理坐标采样，JPEG 缩至 1/3 尺寸。dark、white 统计中下部近黑或近白超过 20% 的样本数，late 统计首次观察最大化 350 ms 之后的异常样本数。firstFill 是第一张正常样本的相对采样时间，无法精确确定实际填满时刻。截图可能漏掉很短的白闪或花屏。终端 DONE 仅表示自动检查通过。正式签收还要检查原始录像、客户区截图、长间隔和手动操作，不能只看自动摘要。FAIL 时检查各任务的 error 和附件。
 
-高通归档后取 UserCollectedLogs/QDC_logs 下与终端 lab 编号相符的 ZIP。展开后每个 lab 目录有 manifest.json、summary.json、逐个进程的 adapter.txt 和结果，以及计时 CSV 或单独采集的 JPEG。保留测试包、时间、硬件、画质和关联的屏幕录制。下列命令从一个或多个已完成的报告生成按时间排列的 JSON 记录，分组键含驱动、DPI、分辨率、内容哈希和变窗计划。仅比较同组结果，保留异常和失败的原始证据，失败任务不能进入趋势。
+高通归档后取 UserCollectedLogs/QDC_logs 下与终端 lab 编号相符的 ZIP。展开后每个 lab 目录有 manifest.json、summary.json、逐个进程的 adapter.txt 和结果，以及计时 CSV 或单独采集的 JPEG。保留测试包、时间、硬件、画质和关联的屏幕录制。PresentMon 的停止命令即使成功也可能写入警告。控制程序的日志单独保存为 pm-close-err.txt，并检查[停止退出码](https://github.com/GameTechDev/PresentMon/blob/v2.6.1/PresentMon/MainThread.cpp)。记录程序的 pm-err.txt 仍须为空。
+
+下列 report 命令会核对各进程的 result.json，并独立从原始 CSV 复算显示事件率和变窗间隔。截图轮检查文件数量及首张正常样本是否存在，完整任务还会复核签收数据与末帧 RGBA 摘要。只复制 summary.json 无法生成趋势。输出是按时间排列的 JSON 记录，分组键含驱动、DPI、分辨率、内容哈希和变窗计划。仅比较同组结果，保留异常和失败的原始证据，失败任务不能进入趋势。
 
 ```sh
 node tools/three/reference/beta4-harbor-windows.mjs report path/to/lab-xxxxxxxx path/to/lab-yyyyyyyy > history.json

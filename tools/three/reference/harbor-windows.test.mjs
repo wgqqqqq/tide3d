@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
+import { auditTrace, plans, trend, validatePlayer } from './harbor/windows-lab.mjs';
 
 function fixture() {
   const players = ['base', 'next', 'third'];
@@ -11,7 +11,7 @@ function fixture() {
   const summary = {
     tag: 'lab-test', mode: 'quick', passed: true, timedSeconds: 65, totalSeconds: 80,
     arch: 'ARM64', gpu: 'Adreno', extent: '1920x991', start: '2027-01-01',
-    desktop: '1920x1080', dpi: 120, driver: '32.0.157.0',
+    os: 'Windows 11', desktop: '1920x1080', dpi: 120, driver: '32.0.157.0',
     results: manifest.plans.quick.map((job, i) => ({
       job: structuredClone(job), hash: files[job.player + '/tide-view.exe'], passed: true,
       pid: i + 1, rows: 895, known: 890, gaps: [215, 310, 185, 187],
@@ -39,7 +39,7 @@ test('reject unknown, incomplete, aliased or empty runs', () => {
   for (const names of [[], ['x'], ['x', 'x'], ['a','b','c','d','e','f'], ['base', '../path']])
     assert.throws(() => plans(names));
   for (const change of [
-    x => x.mode = 'typo', x => x.results.length = 0, x => x.results.pop(),
+    x => x.mode = 'typo', x => x.os = '', x => x.results.length = 0, x => x.results.pop(),
     x => x.passed = false, x => x.results[1].pid = 1, x => x.results[1].job.at.pop(),
     x => x.results[1].hash = '0'.repeat(64), x => x.results[0].known = 0,
     x => x.results[0].gaps[1] = NaN, x => x.results[2].samples = [],
@@ -60,6 +60,22 @@ test('trend separates different desktop extents and excludes pictures', () => {
   assert.deepEqual(rows[0].maximize, [215, 185]);
   assert.deepEqual(rows[0].restore, [310, 187]);
   assert.equal(rows[0].missingDisplay, 5);
+});
+
+test('replay raw display events before accepting an archived timing', () => {
+  const lines = Array.from({ length: 240 }, (_, i) => {
+    const time = i * 20 + (i >= 70 ? 120 : 0) + (i >= 180 ? 80 : 0);
+    return ['tide-view.exe', 77, time, i === 5 ? 'NA' : 10].join(',');
+  });
+  const csv = ['\uFEFFApplication,ProcessID,TimeInMs,MsUntilDisplayed', ...lines.reverse()].join('\r\n');
+  const r = { job: { at: [70, 180], frames: 240 }, rows: 240, known: 239,
+    pid: 77, gaps: [140, 100], displayRate: 47.28 };
+  auditTrace(csv, r);
+  assert.throws(() => auditTrace(csv, { ...r, pid: 78 }));
+  assert.throws(() => auditTrace(csv, { ...r, displayRate: 50 }));
+  assert.throws(() => auditTrace(csv, { ...r, gaps: [120, 80] }));
+  assert.throws(() => auditTrace(csv.replace('NA', '10'), r));
+  assert.throws(() => auditTrace(csv.slice(0, csv.lastIndexOf('\r')), r));
 });
 
 test('reject x64 and ARM64 without native resize support', () => {

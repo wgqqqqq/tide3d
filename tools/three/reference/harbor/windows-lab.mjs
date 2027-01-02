@@ -37,6 +37,49 @@ export function validatePlayer(data) {
   assert.ok(data.includes('TIDE_VIEW_RESIZE_AT'), 'Missing resize probe');
 }
 
+// Independently replay the fixed PresentMon console format used by run.ps1.
+// There are no quoted fields in this capture (no paths or window titles).
+export function auditTrace(csv, result) {
+  const [header, ...lines] = csv.trim().split(/\r?\n/);
+  const fields = header.split(',');
+  const indexes = ['Application', 'ProcessID', 'TimeInMs', 'MsUntilDisplayed'].map(name => {
+    const index = fields.indexOf(name);
+    assert.ok(index >= 0 && fields.lastIndexOf(name) === index, 'Invalid trace column ' + name);
+    return index;
+  });
+  assert.equal(lines.length, result.rows, 'Trace length differs from summary');
+  const rows = lines.map(line => {
+    const cells = line.split(',');
+    assert.equal(cells.length, fields.length, 'Invalid trace row');
+    const [app, pid, start, delay] = indexes.map(i => cells[i]);
+    assert.equal(app, 'tide-view.exe');
+    assert.equal(pid, String(result.pid), 'Wrong player PID');
+    const time = Number(start);
+    assert.ok(start.trim() && Number.isFinite(time) && time >= 0);
+    if (delay === 'NA') return { time };
+    const stamp = time + Number(delay);
+    assert.ok(delay.trim() && Number(delay) >= 0 && Number.isFinite(stamp));
+    return { time, stamp };
+  }).sort((a, b) => a.time - b.time);
+  assert.equal(rows.filter(row => row.stamp !== undefined).length, result.known);
+  function events(start, end) {
+    const stamps = rows.slice(start, end).map(r => r.stamp).filter(Number.isFinite);
+    const sorted = [...new Set(stamps)].sort((a, b) => a - b);
+    assert.ok(sorted.length > 1, 'Missing display intervals');
+    return sorted;
+  }
+  const warm = events(60, -5);
+  const rate = 1000 * (warm.length - 1) / (warm.at(-1) - warm[0]);
+  assert.ok(Math.abs(rate - result.displayRate) <= 0.005001, 'Display rate differs from trace');
+  const missing = result.job.frames - rows.length;
+  result.job.at.forEach((at, i) => {
+    assert.ok(at - missing >= 14 && at + 14 <= rows.length);
+    const times = events(at - missing - 14, at + 14);
+    const gap = Math.max(...times.slice(1).map((t, j) => t - times[j]));
+    assert.ok(Math.abs(gap - result.gaps[i]) <= 0.000501, 'Display gap differs from trace');
+  });
+}
+
 export function audit(manifest, summary) {
   assert.equal(manifest.version, 1);
   assert.deepEqual(manifest.plans, plans(manifest.players));
@@ -48,7 +91,7 @@ export function audit(manifest, summary) {
   assert.equal(summary.arch, 'ARM64');
   assert.match(summary.gpu, /Adreno/);
   assert.equal(summary.desktop, '1920x1080');
-  assert.ok(summary.dpi > 0 && summary.driver && Number.isFinite(Date.parse(summary.start)));
+  assert.ok(summary.os && summary.dpi > 0 && summary.driver && Number.isFinite(Date.parse(summary.start)));
   if (summary.mode !== 'manual') assert.match(summary.extent, /^1920x(9[4-9]\d|10[0-2]\d)$/);
   const hashes = manifest.players.map(p => manifest.files[p + '/tide-view.exe']);
   assert.equal(new Set(hashes).size, hashes.length);
