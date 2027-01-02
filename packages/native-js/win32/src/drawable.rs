@@ -171,3 +171,87 @@ impl<W> Drop for Drawable<W> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        System::LibraryLoader::GetModuleHandleW,
+        UI::WindowsAndMessaging::{
+            GWL_STYLE, GetClientRect, GetWindowLongW, IsWindow, SWP_NOZORDER, SetWindowPos,
+            WS_POPUP, WS_VISIBLE,
+        },
+    };
+
+    #[test]
+    fn children_stay_fixed_and_do_not_take_input() {
+        // SAFETY: create a hidden test parent with the system STATIC class on
+        // this thread. Drawable owns its lifetime just as it owns the children.
+        let (instance, hwnd) = unsafe {
+            let instance = GetModuleHandleW(null_mut());
+            let hwnd = CreateWindowExW(
+                0,
+                windows_sys::core::w!("STATIC"),
+                null_mut(),
+                WS_POPUP,
+                0,
+                0,
+                800,
+                600,
+                null_mut(),
+                null_mut(),
+                instance,
+                null_mut(),
+            );
+            (instance, hwnd)
+        };
+        let parent = Arc::new(Drawable {
+            _parent: Arc::new(()),
+            handle: NonZeroIsize::new(hwnd as isize).unwrap(),
+            instance: NonZeroIsize::new(instance as isize).unwrap(),
+            thread: std::thread::current().id(),
+        });
+        let small = Drawable::new(parent.clone(), (800, 600)).unwrap();
+        let large = Drawable::new(parent, (1200, 800)).unwrap();
+        small.show().unwrap();
+        // SAFETY: the two children retain the parent. Only modify the parent's
+        // size and read the children's styles/client rects on the same thread.
+        unsafe {
+            assert_ne!(
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    0,
+                    0,
+                    1200,
+                    800,
+                    SWP_NOACTIVATE | SWP_NOZORDER
+                ),
+                0
+            );
+        }
+        large.show().unwrap();
+        small.hide();
+        for (child, width, height, visible) in
+            [(&small, 800, 600, false), (&large, 1200, 800, true)]
+        {
+            let mut rect = RECT::default();
+            let raw = child.handle.get() as HWND;
+            // SAFETY: raw is borrowed from the corresponding live child.
+            let style = unsafe {
+                assert_ne!(GetClientRect(raw, &mut rect), 0);
+                GetWindowLongW(raw, GWL_STYLE) as u32
+            };
+            assert_eq!((rect.right, rect.bottom), (width, height));
+            assert_ne!(style & WS_DISABLED, 0);
+            assert_eq!(style & WS_VISIBLE != 0, visible);
+        }
+        drop(large);
+        // SAFETY: IsWindow accepts a potentially invalid handle for inspection.
+        assert_ne!(unsafe { IsWindow(hwnd) }, 0);
+        drop(small);
+        // SAFETY: the last reference to the parent was just released.
+        assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+    }
+}

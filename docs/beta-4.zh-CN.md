@@ -54,9 +54,17 @@ node tools/three/reference/beta4-harbor-desktop.mjs render
 
 Windows 播放器通常使用 FIFO 交换链。自动模式在 Windows 服务会话 0 直接选择 Win32 回读，避免在非交互桌面配置交换链时丢失设备。首次配置失败时，宿主在创建游戏前释放该设备，用新设备渲染并通过 Win32 回读提交窗口。设置 `TIDE_VIEW_PRESENT=surface` 可禁止回退，`blit` 可单独复验回读，`auto` 恢复默认。录制时 `TIDE_VIEW_SURFACE_REPLAY=1` 始终要求原生交换链。允许回读的窗口功能测试改用 `TIDE_VIEW_WINDOW_REPLAY=1`。回读记录标注 `presentation=win32-blit` 和 `surface=false`，不写交换链计时。它包含每帧同步拷贝，不能据此推断物理显示帧率或交换链性能。
 
-Windows 上的 Adreno Vulkan 在最大化后曾间歇显示黑底彩条，期间设备没有报错。原生播放器仅在这条路径的实际尺寸变化时等待之前的提交并换用新 surface。保留原 GPU 设备、场景、FIFO 和游戏输入。wgpu-hal 30.0.2 的 `vulkan/instance.rs` 和 `vulkan/swapchain/native.rs` 会在原 surface 重配时传递旧交换链。重新创建 surface 可以避开这次复用。该处理属于宿主兼容性修复，无 RFC 偏离。不能仅依据成功退出就判定显示正常。
+#### Windows Adreno Vulkan 最大化和还原
 
-已打包的 Windows 游戏目录可运行以下 PowerShell 复测。第 96 和 420 帧后最大化，第 330 和 810 帧后还原。需先选择能容纳初始窗口的桌面。每个阶段必须实际绘制过新尺寸，最后回到原尺寸。检查日志中的 `Resize probe`、`Replacing Adreno Vulkan surface`、`Presentation: wgpu-surface` 和 GPU 名称，另查录屏是否有间歇彩条。回归入口不改变 TS 游戏，关闭测试终端即可清除这些进程环境变量。
+旧版在最大化后曾间歇显示黑底彩条，期间设备没有报错。上次修复（`2f14184`）在每次变窗时等待已提交的 GPU 工作并重建 surface，避免传入旧交换链。高通交互会话 1163340 的 6 次任务变窗中，上一帧提交呈现到下一帧请求图像之间耗时 92–205 ms，放大时旧画面只覆盖新客户区左上角。
+
+[Win32 Vulkan WSI](https://docs.vulkan.org/spec/latest/chapters/VK_KHR_surface/wsi.html) 的交换链尺寸受客户区约束。winit 0.30.13 在 `windows/event_loop.rs:1397` 处理 WM_SIZE。wgpu-hal 30.0.2 在 `vulkan/swapchain/native.rs:186–228` 传递旧交换链，释放时在同文件第 389 行等待设备空闲。播放器保留原有的上层窗口接收输入，在[固定尺寸的子窗口](../packages/native-js/win32/src/drawable.rs)上分别配置 Vulkan 交换链。[这项兼容处理](../packages/native-js/src/bin/tide-view/adreno.rs)只用于 Windows Adreno Vulkan，沿用原设备、场景、FIFO 与渲染尺寸。无 RFC 偏离。
+
+- 最多保留两套交换链。普通窗口启动时按工作区减去当前 DPI 的标题栏高度预估最大化尺寸，仅在两个方向都变大且面积不超过 2560×1440 像素时预分配。代价是启动时多一次配置，额外保留一组图像。
+- 每次以实际客户区尺寸为准。严格匹配备用尺寸才交换，首帧提交呈现后再显示相应子窗口。未命中时按实测尺寸创建，淘汰之前的备用项。相同尺寸的重新获取异常及 surface 丢失会替换故障项。子窗口初始化不可用时回退到上次的 surface 重建路径。
+- `Prepared Adreno drawable` 表示配置新目标，`Reusing Adreno drawable` 表示切换到已配置的目标，`Replacing Adreno Vulkan surface` 表示走上次的路径。需同时检查画面和显示事件，单看退出码无法发现花屏。
+
+已打包的 Windows 游戏目录可运行以下 PowerShell 复测。第 96 和 420 帧后最大化，第 330 和 810 帧后还原。需先选择能容纳初始窗口的桌面。每个阶段必须实际绘制过新尺寸，最后回到原尺寸。检查日志中的 `Resize probe`、目标切换记录、`Presentation: wgpu-surface` 和 GPU 名称，另查录屏中的边缘填充、黑帧及间歇彩条。回归入口不改变 TS 游戏，关闭测试终端即可清除这些进程环境变量。
 
 ```powershell
 $env:WGPU_BACKEND = 'vulkan'
