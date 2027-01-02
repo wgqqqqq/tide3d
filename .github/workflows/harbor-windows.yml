@@ -40,7 +40,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci --prefix tools/three/native --no-fund --no-audit
       - name: Test the native world
-        run: cargo test --locked -p tide3d-world --lib
+        run: cargo test --locked -p tide3d-world -p tide3d-win32 --lib
       # Capture the stock agent before the CI-only WARP path is compiled in.
       - name: Build both native ARM64 hosts for hardware checks
         if: matrix.node == 'arm64'
@@ -86,6 +86,7 @@ jobs:
             if ((Get-Item "target/beta-4/desktop/$file").Length -eq 0) { throw "Missing $file" }
           }
       - name: Exercise Win32 blits with the pinned WARP readback driver
+        if: "!cancelled() && steps.logic.outcome == 'success'"
         timeout-minutes: 4
         env:
           TIDE_GPU_PROGRESS: '1'
@@ -93,7 +94,7 @@ jobs:
           $probe = @(Get-ChildItem target/games/tide-harbor-*/Test-Harbor.ps1)
           if ($probe.Count -ne 1) { throw 'Expected one packaged game' }
           $out = "$PWD/target/beta-4/desktop/blit"
-          & ($probe[0].FullName) -Present blit -Player "$PWD/target/release/examples/warp-view.exe" -OutputDirectory $out
+          & ($probe[0].FullName) -Present blit -Executable "$PWD/target/release/examples/warp-view.exe" -OutputDirectory $out
           $trace = Get-Content -Raw "$out/adapter.txt"
           if ($trace -notmatch 'Microsoft Basic Render Driver' -or $trace -notmatch 'Graphics driver: 1\.0\.23\.') { throw 'Unexpected readback driver' }
       - name: Render seven offscreen frames and compare fog on and off

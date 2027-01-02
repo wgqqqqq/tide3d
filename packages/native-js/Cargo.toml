@@ -30,6 +30,7 @@ winit = "0.30"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 libloading = "0.8"
+tide3d-win32 = { path = "win32" }
 softbuffer = { version = "0.4.8", default-features = false }
 
 # rquickjs-sys 0.9 ships MSVC bindings for x64 only.

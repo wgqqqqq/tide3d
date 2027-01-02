@@ -1,0 +1,9 @@
+[package]
+name = "tide3d-win32"
+description = "Private Win32 session query for the native Tide3D host"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_RemoteDesktop"] }

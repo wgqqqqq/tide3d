@@ -3244,6 +3244,7 @@ dependencies = [
  "tide3d-audio-device",
  "tide3d-gltf",
  "tide3d-three",
+ "tide3d-win32",
  "tiny-skia",
  "ttf-parser",
  "winit",
@@ -3300,6 +3301,13 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "tide3d-win32"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

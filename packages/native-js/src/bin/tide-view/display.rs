@@ -37,6 +37,13 @@ impl Display {
         match mode.as_str() {
             "blit" if strict => return Err("A surface replay requires native presentation".into()),
             "blit" => return Self::blit(window, size),
+            // Session 0 hosts services without an interactive desktop.
+            // Attempting to configure a Vulkan swapchain there can invalidate
+            // a working device. Keep explicit surface probes strict.
+            "auto" if !strict && matches!(tide3d_win32::session_id(), Ok(0)) => {
+                eprintln!("Windows session 0: skipping swapchain initialization");
+                return Self::blit(window, size);
+            }
             "surface" | "auto" => {}
             _ => return Err("Expected TIDE_VIEW_PRESENT=auto, surface or blit".into()),
         }

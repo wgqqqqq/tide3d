@@ -52,7 +52,7 @@ node tools/three/reference/beta4-harbor-desktop.mjs render
 
 换用 Vulkan 时先保存 `target/beta-4/desktop`，再改用 `$env:WGPU_BACKEND = 'vulkan'` 重跑。场景雾和反射从投影后的世界坐标重建透视深度，正交相机沿观察方向计算距离。
 
-Windows 播放器默认使用 FIFO 交换链。首次配置失败时，宿主在创建游戏前释放该设备，用新设备渲染并通过 Win32 回读提交窗口。设置 `TIDE_VIEW_PRESENT=surface` 可禁止回退，`blit` 可单独复验回读，`auto` 恢复默认。录制时 `TIDE_VIEW_SURFACE_REPLAY=1` 始终要求原生交换链。允许回读的窗口功能测试改用 `TIDE_VIEW_WINDOW_REPLAY=1`。回读记录标注 `presentation=win32-blit` 和 `surface=false`，不写交换链计时。它包含每帧同步拷贝，不能据此推断物理显示帧率或交换链性能。
+Windows 播放器通常使用 FIFO 交换链。自动模式在 Windows 服务会话 0 直接选择 Win32 回读，避免在非交互桌面配置交换链时丢失设备。首次配置失败时，宿主在创建游戏前释放该设备，用新设备渲染并通过 Win32 回读提交窗口。设置 `TIDE_VIEW_PRESENT=surface` 可禁止回退，`blit` 可单独复验回读，`auto` 恢复默认。录制时 `TIDE_VIEW_SURFACE_REPLAY=1` 始终要求原生交换链。允许回读的窗口功能测试改用 `TIDE_VIEW_WINDOW_REPLAY=1`。回读记录标注 `presentation=win32-blit` 和 `surface=false`，不写交换链计时。它包含每帧同步拷贝，不能据此推断物理显示帧率或交换链性能。
 
 Windows CI 用系统适配器检查正式播放器的原生窗口，用固定版本的 Microsoft WARP 检查离屏和 Win32 回读。软件驱动只由测试构建加载。硬件测试包在设置驱动路径之前构建。
 
