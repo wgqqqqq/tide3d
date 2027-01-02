@@ -39,8 +39,13 @@ jobs:
           node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.node }}')"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci --prefix tools/three/native --no-fund --no-audit
-      - name: Test the native world
-        run: cargo test --locked -p tide3d-world -p tide3d-win32 --lib
+      # Cache third-party dependencies only. The workspace and CI-only WARP
+      # binaries must never be restored into the hardware package.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: harbor-${{ matrix.rust }}
+          cache-bin: false
+          cache-workspace-crates: false
       # Capture the stock agent before the CI-only WARP path is compiled in.
       - name: Build both native ARM64 hosts for hardware checks
         if: matrix.node == 'arm64'
@@ -56,6 +61,8 @@ jobs:
           path: |
             target/release/tide-agent.exe
             target/release/tide-view.exe
+      - name: Test the native world
+        run: cargo test --locked -p tide3d-world -p tide3d-win32 --lib
       - name: Pin Microsoft WARP for GPU readbacks only
         run: |
           $warp = Join-Path $env:RUNNER_TEMP 'warp.zip'
