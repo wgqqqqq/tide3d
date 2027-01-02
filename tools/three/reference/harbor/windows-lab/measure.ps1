@@ -1,3 +1,12 @@
+# The PresentMon 2.6.1 stop command writes a warning to stderr even on
+# success. Windows PowerShell 5.1 turns 2>&1 into a terminating error with
+# ErrorActionPreference=Stop. Keep this process separate from the recorder.
+function Invoke-LabStop($Program, $Arguments, $Dir) {
+    $stopper=Start-Process -FilePath $Program -ArgumentList $Arguments -PassThru -NoNewWindow -Wait `
+        -RedirectStandardOutput "$Dir/pm-close.txt" -RedirectStandardError "$Dir/pm-close-err.txt"
+    if ($stopper.ExitCode -ne 0) { throw "PresentMon stop failed ($($stopper.ExitCode))" }
+}
+
 # Keep the CSV row order independent of swapchain reuse. Display intervals
 # are gaps between observed timestamps, not optical freezes or submit rates.
 function Measure-LabTrace($Path, [int]$PlayerId, $Job) {

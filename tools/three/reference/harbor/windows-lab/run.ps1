@@ -104,9 +104,10 @@ function Invoke-LabJob($Job, $Meta, $Dir) {
     } finally {
         if ($player -and !$player.HasExited) { $player.Kill(); $player.WaitForExit() }
         if ($pm -and !$pm.WaitForExit(2000)) {
-            & .\PresentMon.exe --session_name $trace --terminate_existing_session *> "$Dir\pm-close.txt"
+            Invoke-LabStop .\PresentMon.exe "--session_name $trace --terminate_existing_session" $Dir
             if (!$pm.WaitForExit(5000)) { throw 'PresentMon failed to flush' }
         }
+        if ($pm) { $pm.WaitForExit() }
     }
     $log=Get-Content -Raw "$Dir\adapter.txt"
     $text=Get-Content -Raw "$Dir\summary.txt"

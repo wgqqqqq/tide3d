@@ -13,6 +13,22 @@ function Assert-Rejected([scriptblock]$Action) {
     try { & $Action } catch { return }
     throw 'Bad input accepted'
 }
+$stopDir=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stopDir | Out-Null
+try {
+    if ($env:OS -eq 'Windows_NT') {
+        $program=$env:ComSpec
+        $ok='/d /c "echo warning 1>&2 & exit /b 0"'
+        $bad='/d /c "echo warning 1>&2 & exit /b 7"'
+    } else {
+        $program='/bin/sh'
+        $ok='-c "echo warning >&2; exit 0"'
+        $bad='-c "echo warning >&2; exit 7"'
+    }
+    Invoke-LabStop $program $ok $stopDir
+    if ((Get-Content -Raw "$stopDir/pm-close-err.txt") -notmatch 'warning') { throw 'Lost stop warning' }
+    Assert-Rejected { Invoke-LabStop $program $bad $stopDir }
+} finally { Remove-Item -Recurse -LiteralPath $stopDir }
 $job=@{frames=240;at=@(70,180);kind='timed'}
 $trace=New-TemporaryFile
 try {
