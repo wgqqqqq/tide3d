@@ -1,9 +1,13 @@
 [package]
 name = "tide3d-win32"
-description = "Private Win32 session query for the native Tide3D host"
+description = "Private Win32 presentation helpers for the native Tide3D host"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_RemoteDesktop"] }
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_System_RemoteDesktop", "Win32_System_Threading",
+    "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging",
+] }

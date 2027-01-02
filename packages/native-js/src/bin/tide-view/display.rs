@@ -10,7 +10,13 @@ use winit::window::Window;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[cfg(windows)]
+#[path = "adreno.rs"]
+mod adreno;
+
 enum Target {
+    #[cfg(windows)]
+    Adreno(Box<adreno::Drawables>),
     Surface(gpu::Surface<'static>, gpu::SurfaceConfiguration),
     #[cfg(windows)]
     Blit(softbuffer::Surface<Arc<Window>, Arc<Window>>),
@@ -94,6 +100,16 @@ impl Display {
             eprintln!("Surface {config:?}, supported {caps:?}");
         }
         let mut display = Self::new(instance, adapter, Target::Surface(surface, config))?;
+        #[cfg(windows)]
+        if display.replace_on_resize {
+            match adreno::Drawables::open(&display, window, size) {
+                Ok(pair) => display.target = Target::Adreno(Box::new(pair)),
+                Err(error) => {
+                    display.check_device()?;
+                    eprintln!("Fixed drawables unavailable: {error}. Using surface replacement.");
+                }
+            }
+        }
         let configured = display.configure(size);
         #[cfg(windows)]
         if let Err(error) = &configured
@@ -147,6 +163,11 @@ impl Display {
     }
 
     pub fn resize(&mut self, window: &Arc<Window>, size: (u32, u32)) -> Result<()> {
+        #[cfg(windows)]
+        if let Target::Adreno(pair) = &mut self.target {
+            pair.resize(&self.instance, &self.device, window, size)?;
+            return self.check_device();
+        }
         // On Windows Adreno an in-place Vulkan resize can leave alternating
         // corrupt frames after maximize, even when every acquire succeeds.
         // Only replace a resized surface, not an initial configure, same-size
@@ -172,24 +193,20 @@ impl Display {
         match &mut self.target {
             Target::Surface(surface, config) => {
                 (config.width, config.height) = size;
-                let validation = self.device.push_error_scope(gpu::ErrorFilter::Validation);
-                let internal = self.device.push_error_scope(gpu::ErrorFilter::Internal);
-                surface.configure(&self.device, config);
-                let internal = pollster::block_on(internal.pop());
-                let validation = pollster::block_on(validation.pop());
-                let poll = self.device.poll(gpu::PollType::Poll);
-                self.check_device()?;
-                poll?;
-                if let Some(error) = internal.or(validation) {
-                    return Err(format!(
-                        "Cannot configure {}x{} swapchain: {error}",
-                        size.0, size.1
-                    )
-                    .into());
-                }
+                configure_surface(&self.device, surface, config)?;
             }
             #[cfg(windows)]
+            Target::Adreno(_) => {} // Both fixed surfaces are configured on creation.
+            #[cfg(windows)]
             Target::Blit(surface) => surface.resize(size.0.try_into()?, size.1.try_into()?)?,
+        }
+        self.check_device()
+    }
+
+    #[cfg(windows)]
+    pub fn after_present(&mut self) -> Result<()> {
+        if let Target::Adreno(pair) = &mut self.target {
+            pair.reveal()?;
         }
         Ok(())
     }
@@ -203,6 +220,11 @@ impl Display {
                 *surface = self.instance.create_surface(window.clone())?
             }
             #[cfg(windows)]
+            Target::Adreno(pair) => {
+                pair.replace(&self.instance, &self.device, window, size)?;
+                return self.check_device();
+            }
+            #[cfg(windows)]
             Target::Blit(_) => return Err("No swapchain to recreate".into()),
         }
         self.configure(size)
@@ -212,6 +234,8 @@ impl Display {
         match &self.target {
             Target::Surface(_, config) => config.format,
             #[cfg(windows)]
+            Target::Adreno(pair) => pair.format(),
+            #[cfg(windows)]
             Target::Blit(_) => tide3d_three::capture::FORMAT,
         }
     }
@@ -219,6 +243,8 @@ impl Display {
     pub fn surface(&self) -> Option<&gpu::Surface<'static>> {
         match &self.target {
             Target::Surface(surface, _) => Some(surface),
+            #[cfg(windows)]
+            Target::Adreno(pair) => Some(pair.surface()),
             #[cfg(windows)]
             Target::Blit(_) => None,
         }
@@ -251,6 +277,25 @@ impl Display {
         buffer.present()?;
         Ok(())
     }
+}
+
+fn configure_surface(
+    device: &gpu::Device,
+    surface: &gpu::Surface<'_>,
+    config: &gpu::SurfaceConfiguration,
+) -> Result<()> {
+    let size = (config.width, config.height);
+    let validation = device.push_error_scope(gpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(gpu::ErrorFilter::Internal);
+    surface.configure(device, config);
+    let internal = pollster::block_on(internal.pop());
+    let validation = pollster::block_on(validation.pop());
+    device.poll(gpu::PollType::Poll)?;
+    if let Some(error) = internal.or(validation) {
+        return Err(format!("Cannot configure {}x{} swapchain: {error}", size.0, size.1).into());
+    }
+
+    Ok(())
 }
 
 #[test]

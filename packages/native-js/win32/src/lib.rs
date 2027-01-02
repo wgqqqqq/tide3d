@@ -1,4 +1,4 @@
-//! Keep the Win32 call outside the safe desktop host.
+//! Keep the Win32 calls outside the safe desktop host.
 #![cfg(windows)]
 
 /// A failed query is unknown and must not disable native presentation.
@@ -17,3 +17,6 @@ pub fn session_id() -> std::io::Result<u32> {
 fn current_process_has_a_session() {
     session_id().unwrap();
 }
+
+mod drawable;
+pub use drawable::{Drawable, maximized_size};

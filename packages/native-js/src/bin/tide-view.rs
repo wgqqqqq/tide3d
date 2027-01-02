@@ -365,6 +365,8 @@ mod desktop {
                 let present = acquire.map(|_| Instant::now());
                 self.window.pre_present_notify();
                 self.display.queue.present(frame);
+                #[cfg(windows)]
+                self.display.after_present()?;
                 if let (Some(a), Some(b), Some(c), Some(d), Some(e)) =
                     (acquire, acquired, drawn, submitted, present)
                 {
